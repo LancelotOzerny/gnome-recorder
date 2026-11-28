@@ -536,20 +536,19 @@ class MainApp:
         .capture-tile:focus, .round-button:focus, .mode-button:focus, .record-button:focus {
             outline: none; box-shadow: none; border-color: transparent;
         }
-        .round-button { background: #333; border: 0; border-radius: 38px; box-shadow: none; padding: 0; margin: 0; min-width: 75px; min-height: 75px; }
+        .round-button { background: #333; border: 0; border-radius: 20px; box-shadow: none; padding: 0; margin: 0; min-width: 40px; min-height: 40px; }
         .round-button:checked { background: #555; }
         .round-button:hover { background: #444; }
         .round-button:checked:hover { background: #666; }
-        .record-button { background: #333; border: 0; border-radius: 50px; box-shadow: none; padding: 0; margin: 0; min-width: 100px; min-height: 100px; }
+        .record-button { background: #333; border: 0; border-radius: 32px; box-shadow: none; padding: 0; margin: 0; min-width: 64px; min-height: 64px; }
         .record-button:hover { background: #444; }
         .record-button:checked { background: #d62c32; }
         .record-button:checked:hover { background: #e33b40; }
-        .mode-group { background: #333; border: 0; border-radius: 38px; }
-        .mode-button { background: transparent; border: 0; border-radius: 0; box-shadow: none; padding: 0; margin: 0; min-width: 75px; min-height: 75px; }
-        .mode-button:first-child { border-radius: 38px 0 0 38px; }
-        .mode-button:last-child { border-radius: 0 38px 38px 0; }
+        .mode-group { background: transparent; border: 0; }
+        .mode-button { background: transparent; border: 0; border-radius: 0; box-shadow: none; padding: 0; margin: 0; min-width: 40px; min-height: 40px; }
+        .mode-button:first-child { border-radius: 20px 0 0 20px; }
+        .mode-button:last-child { border-radius: 0 20px 20px 0; }
         .mode-button:checked { background: #555; }
-        .mode-button:hover { background: #444; }
         .capture-separator { background: #393939; min-height: 2px; }
         """)
         Gtk.StyleContext.add_provider_for_screen(
@@ -557,8 +556,8 @@ class MainApp:
         self.launcher = Gtk.Window(title='GNOME Recorder')
         self.launcher.set_decorated(False)
         self.launcher.set_resizable(False)
-        self.launcher.set_default_size(900, 302)
-        self.launcher.set_size_request(900, 302)
+        self.launcher.set_default_size(460, 262)
+        self.launcher.set_size_request(460, 262)
         self.launcher.set_keep_above(True)
         self.launcher.connect('delete-event', self._launcher_close)
         self.launcher.connect('realize', self._position_launcher)
@@ -568,19 +567,20 @@ class MainApp:
         overlay.set_name('capture-panel')
         self.launcher.add(overlay)
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        content.set_margin_start(41)
-        content.set_margin_end(41)
+        content.set_margin_start(25)
+        content.set_margin_end(25)
         content.set_margin_top(25)
         content.set_margin_bottom(25)
         overlay.add(content)
-        tiles = Gtk.Box(spacing=42)
+        tiles = Gtk.Box(spacing=25)
+        tiles.set_halign(Gtk.Align.CENTER)
         content.pack_start(tiles, False, False, 0)
         self.capture_tiles = {}
         for mode, text, icon in [('area', 'область', 'Area.png'),
                                  ('window', 'окно', 'Window.png'),
                                  ('screen', 'экран', 'Screen.png')]:
             btn = Gtk.Button()
-            btn.set_size_request(158, 100)
+            btn.set_size_request(120, 80)
             btn.get_style_context().add_class('capture-tile')
             inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
             inner.set_halign(Gtk.Align.CENTER)
@@ -589,74 +589,78 @@ class MainApp:
             inner.pack_start(Gtk.Label(label=text), False, False, 0)
             btn.add(inner)
             btn.connect('clicked', lambda _btn, selected=mode: self._capture(selected))
-            tiles.pack_start(btn, True, True, 0)
+            tiles.pack_start(btn, False, False, 0)
             self.capture_tiles[mode] = btn
         line = Gtk.Box()
         line.set_size_request(-1, 2)
         line.get_style_context().add_class('capture-separator')
         content.pack_start(line, False, False, 25)
         footer = Gtk.Overlay()
-        footer.set_size_request(-1, 100)
+        # Match the combined width of the three capture tiles above.
+        footer.set_size_request(410, 80)
+        footer.set_halign(Gtk.Align.CENTER)
         content.pack_start(footer, False, False, 0)
-        bottom = Gtk.Box(spacing=18)
+        bottom = Gtk.Box(spacing=0)
+        bottom.set_size_request(410, 80)
         bottom.set_valign(Gtk.Align.CENTER)
         footer.add(bottom)
+
+        # GTK equivalent of flex: 1 1 auto / justify-content: space-between.
+        # Groups keep their natural size; two spacers share only free space.
         mode_group = Gtk.Box(spacing=0)
         mode_group.get_style_context().add_class('mode-group')
-        bottom.pack_start(mode_group, False, False, 0)
         self.kind_buttons = {}
         first_mode = None
-        for kind, icon in [('video', 'Video.png'), ('none', 'Close.png'),
+        for kind, icon in [('video', 'Video.png'), ('audio', 'Microphone.png'),
                            ('photo', 'Photo.png')]:
             btn = Gtk.RadioButton.new_from_widget(first_mode)
             if first_mode is None:
                 first_mode = btn
             btn.set_mode(False)
-            btn.set_size_request(75, 75)
+            btn.set_size_request(40, 40)
             btn.get_style_context().add_class('mode-button')
-            btn.add(self._icon(icon, 68))
+            ratio = 0.6
+            btn.add(self._button_icon(icon, 40, ratio=ratio))
             btn.set_valign(Gtk.Align.CENTER)
-            btn.set_tooltip_text({'video': 'Видео', 'none': 'Без записи',
+            btn.set_tooltip_text({'video': 'Видео', 'audio': 'Запись звука',
                                   'photo': 'Фото'}[kind])
             btn.connect('toggled', self._select_kind, kind)
             mode_group.pack_start(btn, False, False, 0)
             self.kind_buttons[kind] = btn
-        self.sound_button = Gtk.ToggleButton()
-        self.sound_button.set_size_request(75, 75)
-        self.sound_button.get_style_context().add_class('round-button')
-        self.sound_button.add(self._icon('Microphone.png', 68))
-        self.sound_button.set_valign(Gtk.Align.CENTER)
-        self.sound_button.set_tooltip_text('Звук при записи видео / отдельная запись аудио')
-        self.sound_button.set_active(self.settings['audio_in_video'])
-        self.sound_button.connect('toggled', self._sound_changed)
-        bottom.pack_start(self.sound_button, False, False, 0)
-        # Независимое центрирование относительно всего окна.
-        spacer = Gtk.Box()
-        bottom.pack_start(spacer, True, True, 0)
+
+        record_group = Gtk.Box()
         self.record_button = Gtk.ToggleButton()
-        self.record_button.set_size_request(100, 100)
+        self.record_button.set_size_request(64, 64)
         self.record_button.set_valign(Gtk.Align.CENTER)
         self.record_button.set_halign(Gtk.Align.CENTER)
         self.record_button.get_style_context().add_class('record-button')
-        self.record_button.add(self._icon('Record.png', 90))
+        self.record_button.add(self._button_icon('Record.png', 80, ratio=0.8))
         self.record_button.set_tooltip_text('Начать запись / остановить запись')
         self.record_button.connect('clicked', self._record_clicked)
-        footer.add_overlay(self.record_button)
+        record_group.pack_start(self.record_button, False, False, 0)
+
+        action_group = Gtk.Box(spacing=10)
         settings_btn = Gtk.Button()
-        settings_btn.set_size_request(75, 75)
+        settings_btn.set_size_request(40, 40)
         settings_btn.get_style_context().add_class('round-button')
-        settings_btn.add(self._icon('Settings.png', 68))
+        settings_btn.add(self._button_icon('Settings.png', 40, ratio=0.6))
         settings_btn.set_valign(Gtk.Align.CENTER)
         settings_btn.connect('clicked', lambda *_: self.show_settings())
+        action_group.pack_start(settings_btn, False, False, 0)
         close = Gtk.Button()
-        close.set_size_request(75, 75)
+        close.set_size_request(40, 40)
         close.get_style_context().add_class('round-button')
-        close.add(self._icon('Close.png', 68))
+        close.add(self._button_icon('Close.png', 40, ratio=0.425))
         close.set_valign(Gtk.Align.CENTER)
         close.set_tooltip_text('Скрыть панель')
         close.connect('clicked', lambda *_: self.launcher.hide())
-        bottom.pack_end(close, False, False, 0)
-        bottom.pack_end(settings_btn, False, False, 0)
+        action_group.pack_start(close, False, False, 0)
+
+        bottom.pack_start(mode_group, False, False, 0)
+        bottom.pack_start(Gtk.Box(), True, True, 0)
+        bottom.pack_start(record_group, False, False, 0)
+        bottom.pack_start(Gtk.Box(), True, True, 0)
+        bottom.pack_start(action_group, False, False, 0)
         self.kind_buttons['video'].set_active(True)
         self._capture(self.selected_capture)
         self._launcher_states()
@@ -671,6 +675,16 @@ class MainApp:
             except GLib.Error:
                 pass
         return Gtk.Image.new_from_icon_name('image-missing', Gtk.IconSize.BUTTON)
+
+    @classmethod
+    def _button_icon(cls, filename, button_size, ratio=0.64):
+        """Keep room for the radio indicator and an even visual 80% footprint."""
+        # Radio buttons reserve space for their round state indicator. A 64% PNG
+        # plus that indicator gives the requested 80% visual footprint.
+        icon = cls._icon(filename, round(button_size * ratio))
+        icon.set_halign(Gtk.Align.CENTER)
+        icon.set_valign(Gtk.Align.CENTER)
+        return icon
 
     def _position_launcher(self, *_):
         # GNOME Wayland может запрещать приложению задавать координаты окна.
@@ -694,35 +708,10 @@ class MainApp:
     def _select_kind(self, button, kind):
         if button.get_active():
             self.capture_kind = kind
-            if kind == 'none':
-                # Режим аудио ожидает отдельного нажатия на микрофон.
-                self._set_sound_button(False)
-            elif kind == 'video':
-                self._set_sound_button(self.settings['audio_in_video'])
+            if kind == 'photo':
+                # One selection of photo mode permits exactly one screenshot.
+                self._photo_completed = False
             self._launcher_states()
-
-    def _set_sound_button(self, active):
-        self._syncing_sound = True
-        try:
-            self.sound_button.set_active(active)
-        finally:
-            self._syncing_sound = False
-
-    def _sound_changed(self, button):
-        if getattr(self, '_syncing_sound', False):
-            return
-        if self.capture_kind == 'none':
-            if button.get_active():
-                # Для аудиозаписи используются устройства из расширенных настроек.
-                self.start_audio()
-                if self.recording is None:
-                    self._set_sound_button(False)
-            elif self.recording and not self.recording.stopping:
-                self.stop()
-            return
-        self.video_audio_check.set_active(button.get_active())
-        self.settings['audio_in_video'] = button.get_active()
-        save_settings(self.settings)
 
     def _capture(self, mode):
         # Плитки выбирают источник; запуск выполняет центральная кнопка.
@@ -742,9 +731,9 @@ class MainApp:
             return
         elif self.capture_kind == 'video':
             self.start_video(self.selected_capture)
-        elif self.capture_kind == 'photo':
+        elif self.capture_kind == 'photo' and not getattr(self, '_photo_completed', False):
             self.take_photo(self.selected_capture)
-        elif self.capture_kind == 'none':
+        elif self.capture_kind == 'audio':
             self.start_audio()
         self._launcher_states()
 
@@ -762,21 +751,16 @@ class MainApp:
             return
         busy = self.recording is not None or self.portal is not None or getattr(self, '_photo_pending', False)
         for tile in self.capture_tiles.values():
-            tile.set_sensitive(not busy and self.capture_kind != 'none')
+            tile.set_sensitive(not busy and self.capture_kind != 'audio')
         for button in self.kind_buttons.values():
             button.set_sensitive(not busy)
-        audio_only = (self.capture_kind == 'none' and
-                      self.recording is not None and self.portal is None)
-        self.sound_button.set_sensitive(
-            (not busy and self.capture_kind in ('video', 'none')) or
-            (audio_only and not self.recording.stopping))
         if hasattr(self, 'record_button'):
             recording_active = self.recording is not None and not self.recording.stopping
             pending = self.portal is not None or getattr(self, '_photo_pending', False)
             self._set_record_button(recording_active or pending)
             self.record_button.set_sensitive(
                 recording_active or self.portal is not None or
-                (not busy and self.capture_kind in ('video', 'photo', 'none')))
+                (not busy and self.capture_kind in ('video', 'photo', 'audio')))
 
     def show_settings(self):
         self.window.show_all()
@@ -799,7 +783,9 @@ class MainApp:
             self._photo_request = (bus, sid)
             args = GLib.Variant('(sa{sv})', ['', {
                 'handle_token': GLib.Variant('s', token),
-                'interactive': GLib.Variant('b', True)}])
+                # A photo must be captured once without opening GNOME's
+                # interactive recording/screenshot overlay.
+                'interactive': GLib.Variant('b', False)}])
             bus.call('org.freedesktop.portal.Desktop', '/org/freedesktop/portal/desktop',
                      'org.freedesktop.portal.Screenshot', 'Screenshot', args,
                      GLib.VariantType.new('(o)'), Gio.DBusCallFlags.NONE,
@@ -817,6 +803,9 @@ class MainApp:
             self._error(str(exc))
 
     def _photo_response(self, _bus, _sender, _path, _iface, _signal, args, _data):
+        # A portal response is terminal. Unsubscribe before touching the file so
+        # duplicate D-Bus notifications cannot create a sequence of screenshots.
+        self._clear_photo_request()
         try:
             code, info = args.unpack()
             if code:
@@ -837,12 +826,17 @@ class MainApp:
             self._finish_photo()
 
     def _finish_photo(self):
+        self._clear_photo_request()
+        self._photo_completed = True
+        self._photo_pending = False
+        self._set_record_button(False)
+        self._launcher_states()
+
+    def _clear_photo_request(self):
         request = getattr(self, '_photo_request', None)
         if request:
             request[0].signal_unsubscribe(request[1])
             self._photo_request = None
-        self._photo_pending = False
-        self._launcher_states()
 
     @staticmethod
     def _row(parent, text, widget):
@@ -1079,8 +1073,6 @@ class MainApp:
             self._button_states()
 
     def _finished(self, paths):
-        if self.capture_kind == 'none':
-            self._set_sound_button(False)
         self.recording = None
         if self.portal:
             self.portal.close()

@@ -510,18 +510,6 @@ class MainApp:
         save.connect('clicked', self._save_click)
         settings_box.pack_start(save, False, False, 0)
 
-        bar = Gtk.Box(spacing=8)
-        outer.pack_end(bar, False, False, 0)
-        self.start_video_btn = Gtk.Button(label='● Запись видео')
-        self.start_video_btn.connect('clicked', lambda *_: self.start_video())
-        self.start_audio_btn = Gtk.Button(label='♫ Запись аудио')
-        self.start_audio_btn.connect('clicked', lambda *_: self.start_audio())
-        self.pause_btn = Gtk.Button(label='Пауза')
-        self.pause_btn.connect('clicked', lambda *_: self.pause())
-        self.stop_btn = Gtk.Button(label='■ Стоп')
-        self.stop_btn.connect('clicked', lambda *_: self.stop())
-        for btn in (self.start_video_btn, self.start_audio_btn, self.pause_btn, self.stop_btn):
-            bar.pack_start(btn, True, True, 0)
         self._button_states()
 
 
@@ -556,8 +544,8 @@ class MainApp:
         self.launcher = Gtk.Window(title='GNOME Recorder')
         self.launcher.set_decorated(False)
         self.launcher.set_resizable(False)
-        self.launcher.set_default_size(460, 262)
-        self.launcher.set_size_request(460, 262)
+        self.launcher.set_default_size(460, 236)
+        self.launcher.set_size_request(460, 236)
         self.launcher.set_keep_above(True)
         self.launcher.connect('delete-event', self._launcher_close)
         self.launcher.connect('realize', self._position_launcher)
@@ -570,7 +558,7 @@ class MainApp:
         content.set_margin_start(25)
         content.set_margin_end(25)
         content.set_margin_top(25)
-        content.set_margin_bottom(25)
+        content.set_margin_bottom(15)
         overlay.add(content)
         tiles = Gtk.Box(spacing=25)
         tiles.set_halign(Gtk.Align.CENTER)
@@ -597,11 +585,11 @@ class MainApp:
         content.pack_start(line, False, False, 25)
         footer = Gtk.Overlay()
         # Match the combined width of the three capture tiles above.
-        footer.set_size_request(410, 80)
+        footer.set_size_request(410, 64)
         footer.set_halign(Gtk.Align.CENTER)
         content.pack_start(footer, False, False, 0)
         bottom = Gtk.Box(spacing=0)
-        bottom.set_size_request(410, 80)
+        bottom.set_size_request(410, 64)
         bottom.set_valign(Gtk.Align.CENTER)
         footer.add(bottom)
 
@@ -957,10 +945,6 @@ class MainApp:
     def _button_states(self):
         active = self.recording is not None or self.portal is not None
         self._launcher_states()
-        self.start_video_btn.set_sensitive(not active)
-        self.start_audio_btn.set_sensitive(not active)
-        self.pause_btn.set_sensitive(self.recording is not None and not self.recording.stopping)
-        self.stop_btn.set_sensitive(active)
         for label, item in self.menu_items.items() if hasattr(self, 'menu_items') else []:
             if label.startswith('Запись'):
                 item.set_sensitive(not active)

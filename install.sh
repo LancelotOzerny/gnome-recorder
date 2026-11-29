@@ -17,6 +17,9 @@ fi
 APP_DIR="$HOME/.local/share/gnome-recorder"
 mkdir -p "$APP_DIR" "$HOME/.local/share/applications" "$HOME/.config/autostart"
 cp "$(dirname "$0")/recorder.py" "$APP_DIR/recorder.py"
+cp "$(dirname "$0")/recorder_config.py" "$APP_DIR/recorder_config.py"
+mkdir -p "$APP_DIR/ui"
+cp "$(dirname "$0")"/ui/*.py "$APP_DIR/ui/"
 # Копируем иконки интерфейса вместе с программой.
 mkdir -p "$APP_DIR/icons"
 cp "$(dirname "$0")"/icons/*.png "$APP_DIR/icons/"

@@ -528,6 +528,8 @@ class MainApp:
         .round-button:checked { background: #555; }
         .round-button:hover { background: #444; }
         .round-button:checked:hover { background: #666; }
+        .option-toggle { background: transparent; }
+        .option-toggle:checked { background: #555; }
         .record-button { background: #333; border: 0; border-radius: 32px; box-shadow: none; padding: 0; margin: 0; min-width: 64px; min-height: 64px; }
         .record-button:hover { background: #444; }
         .record-button:checked { background: #d62c32; }
@@ -544,8 +546,8 @@ class MainApp:
         self.launcher = Gtk.Window(title='GNOME Recorder')
         self.launcher.set_decorated(False)
         self.launcher.set_resizable(False)
-        self.launcher.set_default_size(460, 236)
-        self.launcher.set_size_request(460, 236)
+        self.launcher.set_default_size(460, 288)
+        self.launcher.set_size_request(460, 288)
         self.launcher.set_keep_above(True)
         self.launcher.connect('delete-event', self._launcher_close)
         self.launcher.connect('realize', self._position_launcher)
@@ -582,7 +584,48 @@ class MainApp:
         line = Gtk.Box()
         line.set_size_request(-1, 2)
         line.get_style_context().add_class('capture-separator')
-        content.pack_start(line, False, False, 25)
+        line.set_margin_top(25)
+        line.set_margin_bottom(10)
+        content.pack_start(line, False, False, 0)
+        self.options_row = Gtk.Box(spacing=10)
+        self.options_row.set_halign(Gtk.Align.START)
+        content.pack_start(self.options_row, False, False, 0)
+        self.launcher_audio = Gtk.ToggleButton()
+        self.launcher_audio.set_size_request(40, 40)
+        self.launcher_audio.get_style_context().add_class('round-button')
+        self.launcher_audio.get_style_context().add_class('option-toggle')
+        self.launcher_audio.add(self._button_icon('music.png', 40, ratio=0.6))
+        self.launcher_audio.set_tooltip_text('Запись звука')
+        self.launcher_audio.set_active(self.video_audio_check.get_active())
+        self.launcher_audio.connect('toggled', self._launcher_option_changed, self.video_audio_check)
+        self.video_audio_check.connect('toggled', self._launcher_option_changed, self.launcher_audio)
+        self.options_row.pack_start(self.launcher_audio, False, False, 0)
+        self.launcher_cursor = Gtk.ToggleButton()
+        self.launcher_cursor.set_size_request(40, 40)
+        self.launcher_cursor.get_style_context().add_class('round-button')
+        self.launcher_cursor.get_style_context().add_class('option-toggle')
+        self.launcher_cursor.add(self._button_icon('cursor.png', 40, ratio=0.6))
+        self.launcher_cursor.set_tooltip_text('Показывать курсор')
+        self.launcher_cursor.set_active(self.cursor_check.get_active())
+        self.launcher_cursor.connect('toggled', self._launcher_option_changed, self.cursor_check)
+        self.cursor_check.connect('toggled', self._launcher_option_changed, self.launcher_cursor)
+        self.options_row.pack_start(self.launcher_cursor, False, False, 0)
+        self.sources_button = Gtk.MenuButton(label='Источники звука')
+        self.sources_popover = Gtk.Popover.new(self.sources_button)
+        self.sources_button.set_popover(self.sources_popover)
+        self.sources_button.connect('clicked', self._show_launcher_sources)
+        self.options_row.pack_start(self.sources_button, False, False, 0)
+        self.source_hint = Gtk.Label()
+        self.options_row.pack_start(self.source_hint, False, False, 0)
+        for option in (self.launcher_audio, self.launcher_cursor, self.sources_button, self.source_hint):
+            option.show_all()
+            option.set_no_show_all(True)
+        line2 = Gtk.Box()
+        line2.set_size_request(-1, 2)
+        line2.get_style_context().add_class('capture-separator')
+        line2.set_margin_top(10)
+        line2.set_margin_bottom(15)
+        content.pack_start(line2, False, False, 0)
         footer = Gtk.Overlay()
         # Match the combined width of the three capture tiles above.
         footer.set_size_request(410, 64)
@@ -701,6 +744,25 @@ class MainApp:
                 self._photo_completed = False
             self._launcher_states()
 
+    def _launcher_option_changed(self, button, other):
+        if other.get_active() != button.get_active():
+            other.set_active(button.get_active())
+
+    def _show_launcher_sources(self, *_):
+        old = self.sources_popover.get_child()
+        if old:
+            self.sources_popover.remove(old)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin=10)
+        for name, check in self.source_checks.items():
+            item = Gtk.CheckButton(label=check.get_label())
+            item.set_active(check.get_active())
+            item.connect('toggled', self._launcher_option_changed, check)
+            box.pack_start(item, False, False, 0)
+        if not self.source_checks:
+            box.pack_start(Gtk.Label(label='Устройства не найдены'), False, False, 0)
+        self.sources_popover.add(box)
+        box.show_all()
+
     def _capture(self, mode):
         # Плитки выбирают источник; запуск выполняет центральная кнопка.
         self.selected_capture = mode
@@ -711,6 +773,18 @@ class MainApp:
                 context.add_class('selected-capture')
             else:
                 context.remove_class('selected-capture')
+        self._update_options()
+
+    def _update_options(self):
+        if not hasattr(self, 'options_row'):
+            return
+        video = self.capture_kind == 'video'
+        audio = self.capture_kind == 'audio'
+        self.launcher_audio.set_visible(video)
+        self.launcher_cursor.set_visible(video)
+        self.sources_button.set_visible(audio)
+        self.source_hint.set_visible(not video and not audio and self.selected_capture in ('window', 'screen'))
+        self.source_hint.set_text('Выбор при запуске' if video else 'Снимок всего экрана')
 
     def _record_clicked(self, _button):
         if self.recording or self.portal:
@@ -738,6 +812,8 @@ class MainApp:
         if not hasattr(self, 'capture_tiles'):
             return
         busy = self.recording is not None or self.portal is not None or getattr(self, '_photo_pending', False)
+        self._update_options()
+        self.options_row.set_sensitive(not busy)
         for tile in self.capture_tiles.values():
             tile.set_sensitive(not busy and self.capture_kind != 'audio')
         for button in self.kind_buttons.values():

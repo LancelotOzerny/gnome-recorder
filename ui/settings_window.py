@@ -22,25 +22,6 @@ class SettingsWindowMixin:
         notebook = Gtk.Notebook()
         outer.pack_start(notebook, True, True, 0)
 
-        video_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=12)
-        notebook.append_page(video_box, Gtk.Label(label='Видео'))
-        self.mode_combo = Gtk.ComboBoxText()
-        for key, label in [('screen', 'Экран / монитор'), ('window', 'Окно'),
-                           ('area', 'Область (координаты)')]:
-            self.mode_combo.append(key, label)
-        self.mode_combo.set_active_id('screen')
-        self._row(video_box, 'Источник изображения', self.mode_combo)
-        self.cursor_check = Gtk.CheckButton(label='Показывать курсор')
-        self.cursor_check.set_active(self.settings['cursor'])
-        video_box.pack_start(self.cursor_check, False, False, 0)
-        self.video_audio_check = Gtk.CheckButton(label='Записывать аудио вместе с видео')
-        self.video_audio_check.set_active(self.settings['audio_in_video'])
-        video_box.pack_start(self.video_audio_check, False, False, 0)
-        info = Gtk.Label(label='Выбор монитора или окна выполняется в системном диалоге Wayland.\n'
-                               'Для области задайте координаты в настройках ниже.', xalign=0)
-        info.set_line_wrap(True)
-        video_box.pack_start(info, False, False, 0)
-
         audio_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=12)
         notebook.append_page(audio_box, Gtk.Label(label='Аудио'))
         audio_box.pack_start(Gtk.Label(label='Выбранные источники применяются к видео и аудиозаписи.', xalign=0), False, False, 0)
@@ -130,14 +111,12 @@ class SettingsWindowMixin:
         return [k for k, cb in self.source_checks.items() if cb.get_active()]
 
     def _save(self):
-        for k, v in (('cursor', self.cursor_check.get_active()),
-                     ('audio_in_video', self.video_audio_check.get_active()),
+        for k, v in (('cursor', self.launcher_cursor.get_active()),
+                     ('audio_in_video', self.launcher_audio.get_active()),
                      ('merge_audio_video', self.merge_check.get_active()),
                      ('open_folder', self.open_folder.get_active())):
             self.settings[k] = v
         self.settings['audio_sources'] = self.get_sources()
-        if hasattr(self, 'sound_button') and self.capture_kind == 'video':
-            self._set_sound_button(self.video_audio_check.get_active())
         self.settings['audio_format'] = self.audio_format.get_active_id() or 'wav'
         self.settings['video_dir'] = self.video_dir.get_filename() or DEFAULTS['video_dir']
         self.settings['audio_dir'] = self.audio_dir.get_filename() or DEFAULTS['audio_dir']

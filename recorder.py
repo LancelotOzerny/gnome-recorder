@@ -458,7 +458,7 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
         if self.portal or self.recording:
             return
         self._save()
-        mode = mode or self.mode_combo.get_active_id() or 'screen'
+        mode = mode or self.selected_capture or 'screen'
         self.mode = mode
         sources = self.get_sources() if self.settings['audio_in_video'] else []
         if self.settings['audio_in_video'] and not sources:

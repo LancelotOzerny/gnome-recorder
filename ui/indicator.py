@@ -1,4 +1,5 @@
 """IndicatorMixin: GTK interface methods for the application controller."""
+import gi
 from gi.repository import Gtk
 from recorder_config import APP_ID
 try:

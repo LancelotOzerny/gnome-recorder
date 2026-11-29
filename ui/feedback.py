@@ -9,7 +9,7 @@ class FeedbackMixin:
         print(message, flush=True)
 
     def _button_states(self):
-        active = self.recording is not None or self.portal is not None
+        active = self.recording is not None or self.portal is not None or bool(self._area_selector or self._countdown_id)
         self._launcher_states()
         for label, item in self.menu_items.items() if hasattr(self, 'menu_items') else []:
             if label.startswith('Запись'):

@@ -330,6 +330,7 @@ class Recording:
 from ui.settings_window import SettingsWindowMixin
 from ui.launcher import LauncherMixin
 from mutter_capture import MutterSession
+from ui.area_selector import AreaSelector
 from ui.capture_sources import list_monitors, list_windows
 from ui.indicator import IndicatorMixin
 from ui.feedback import FeedbackMixin
@@ -340,6 +341,9 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
         self.settings = load_settings()
         self.recording = None
         self.portal = None
+        self._area_selector = None
+        self._countdown_id = 0
+        self._countdown_dialog = None
         self.mode = 'screen'
         self.capture_kind = 'video'
         self.selected_capture = 'screen'
@@ -455,7 +459,7 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
         self.start_video('area')
 
     def start_video(self, mode=None):
-        if self.portal or self.recording:
+        if self.portal or self.recording or self._area_selector or self._countdown_id or getattr(self, '_photo_pending', False):
             return
         self._save()
         mode = mode or self.selected_capture or 'screen'
@@ -484,10 +488,85 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
                 if error or source not in dict(entries):
                     self._error('Выбранное окно недоступно. Выберите окно снова.')
                     return
-        direct = mode in ('screen', 'window') and source != 'portal'
+        if mode == 'area':
+            self._area_panel_visible = self.launcher.get_visible()
+            self.launcher.hide()
+            try:
+                self._area_selector = AreaSelector(self.launcher, lambda rect: self._area_done(rect, sources))
+                self._button_states()
+            except Exception as exc:
+                if self._area_panel_visible:
+                    self.launcher.show()
+                self._error(str(exc))
+            return
+        self._schedule_video(mode, source, sources)
+
+    def _area_done(self, rect, sources):
+        self._area_selector = None
+        if self._area_panel_visible:
+            self.launcher.show()
+        if rect is None:
+            self._status('Выбор области отменён')
+            self._button_states()
+            return
+        self._schedule_video('area', rect, sources)
+
+    def _schedule_video(self, mode, source, sources):
+        seconds = self.settings['countdown']
+        if seconds not in (3, 5):
+            if mode != 'area':
+                self._start_video_capture(mode, source, sources)
+                return
+            self._countdown_id = GLib.timeout_add(200, self._countdown_ready, mode, source, sources)
+        else:
+            self._countdown_remaining = seconds
+            dialog = Gtk.Window(title='Начало записи')
+            dialog.set_decorated(False)
+            dialog.set_keep_above(True)
+            dialog.set_default_size(180, 100)
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=12)
+            dialog.add(box)
+            self._countdown_label = Gtk.Label()
+            box.pack_start(self._countdown_label, True, True, 0)
+            cancel = Gtk.Button(label='Отмена')
+            cancel.connect('clicked', lambda *_: self.stop())
+            box.pack_start(cancel, False, False, 0)
+            dialog.connect('delete-event', self._countdown_close)
+            self._countdown_dialog = dialog
+            self._countdown_label.set_markup(f'<span size="xx-large">{seconds}</span>')
+            self._countdown_id = GLib.timeout_add_seconds(1, self._countdown_tick, mode, source, sources)
+            dialog.show_all()
+            self._status(f'Запись через {seconds} сек.')
+        self._button_states()
+
+    def _countdown_close(self, *_):
+        self.stop()
+        return True
+
+    def _countdown_tick(self, mode, source, sources):
+        self._countdown_remaining -= 1
+        if self._countdown_remaining > 0:
+            self._countdown_label.set_markup(f'<span size="xx-large">{self._countdown_remaining}</span>')
+            return True
+        self._destroy_countdown()
+        self._countdown_id = GLib.timeout_add(200, self._countdown_ready, mode, source, sources)
+        return False
+
+    def _destroy_countdown(self):
+        dialog, self._countdown_dialog = self._countdown_dialog, None
+        if dialog:
+            dialog.destroy()
+
+    def _countdown_ready(self, mode, source, sources):
+        self._countdown_id = 0
+        self._start_video_capture(mode, source, sources)
+        return False
+
+    def _start_video_capture(self, mode, source, sources):
+        direct = mode in ('screen', 'window', 'area') and source != 'portal'
         def callback(info, error):
             if self.portal is session:
-                self._portal_done(info, error, sources, mode)
+                self._portal_done(info, error, sources, 'screen' if mode == 'area' else mode)
         self._status('Подключение к выбранному источнику…' if direct else
                      'Выберите источник в системном диалоге…')
         session = None
@@ -533,7 +612,7 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
         self._button_states()
 
     def start_audio(self):
-        if self.portal or self.recording:
+        if self.portal or self.recording or self._area_selector or self._countdown_id:
             return
         self._save()
         sources = self.get_sources()
@@ -552,7 +631,15 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
             self.recording.pause()
 
     def stop(self):
-        if self.recording:
+        if self._area_selector:
+            self._area_selector.finish(None)
+        elif self._countdown_id:
+            GLib.source_remove(self._countdown_id)
+            self._countdown_id = 0
+            self._destroy_countdown()
+            self._status('Запись отменена')
+            self._button_states()
+        elif self.recording:
             self.recording.stop()
             self._status('Сохраняем файл…')
         elif self.portal:
@@ -577,6 +664,8 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
                 subprocess.Popen(['xdg-open', str(paths[0].parent)])
 
     def quit(self):
+        if self._area_selector or self._countdown_id:
+            self.stop()
         if self.recording:
             self.stop()
             GLib.timeout_add_seconds(2, self._exit_after_stop)

@@ -29,6 +29,8 @@ class MutterSession:
         if mode == 'window':
             opts['window-id'] = GLib.Variant('t', int(source))
             method, params = 'RecordWindow', GLib.Variant('(a{sv})', [opts])
+        elif mode == 'area':
+            method, params = 'RecordArea', GLib.Variant('(iiiia{sv})', [*source, opts])
         else:
             method, params = 'RecordMonitor', GLib.Variant('(sa{sv})', [source, opts])
         stream = self._call(self.session, iface, method, params, '(o)').unpack()[0]

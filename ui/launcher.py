@@ -349,7 +349,7 @@ class LauncherMixin:
     def _record_clicked(self, _button):
         if getattr(self, '_syncing_record', False):
             return
-        if self.recording or self.portal:
+        if self.recording or self.portal or self._area_selector or self._countdown_id:
             self.stop()
         elif getattr(self, '_photo_pending', False):
             return
@@ -373,7 +373,7 @@ class LauncherMixin:
     def _launcher_states(self):
         if not hasattr(self, 'capture_tiles'):
             return
-        busy = self.recording is not None or self.portal is not None or getattr(self, '_photo_pending', False)
+        busy = self.recording is not None or self.portal is not None or bool(self._area_selector or self._countdown_id) or getattr(self, '_photo_pending', False)
         self._update_options()
         self.options_row.set_sensitive(not busy)
         for tile in self.capture_tiles.values():
@@ -382,10 +382,10 @@ class LauncherMixin:
             button.set_sensitive(not busy)
         if hasattr(self, 'record_button'):
             recording_active = self.recording is not None and not self.recording.stopping
-            pending = self.portal is not None or getattr(self, '_photo_pending', False)
+            pending = self.portal is not None or bool(self._area_selector or self._countdown_id) or getattr(self, '_photo_pending', False)
             self._set_record_button(recording_active or pending)
             self.record_button.set_sensitive(
-                recording_active or self.portal is not None or
+                recording_active or self.portal is not None or bool(self._area_selector or self._countdown_id) or
                 (not busy and self.capture_kind in ('video', 'photo', 'audio')))
 
     def show_window(self):

@@ -10,6 +10,7 @@ DEFAULTS = {
     'video_dir': str(Path.home() / 'Видео' / 'Записи экрана'),
     'audio_dir': str(Path.home() / 'Музыка' / 'Записи аудио'),
     'cursor': True,
+    'countdown': 0,
     'audio_in_video': False,
     'merge_audio_video': True,
     'audio_format': 'wav',

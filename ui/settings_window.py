@@ -59,19 +59,13 @@ class SettingsWindowMixin:
         self.open_folder.set_active(self.settings['open_folder'])
         settings_box.pack_start(self.open_folder, False, False, 0)
 
-        expander = Gtk.Expander(label='Область видеозаписи — координаты и размер')
-        grid = Gtk.Grid(column_spacing=8, row_spacing=6, margin=8)
-        expander.add(grid)
-        self.area_spins = {}
-        for i, (key, caption) in enumerate([('area_x', 'X'), ('area_y', 'Y'),
-                                             ('area_width', 'Ширина'), ('area_height', 'Высота')]):
-            spin = Gtk.SpinButton.new_with_range(0 if 'area_' in key and key in ('area_x', 'area_y') else 2,
-                                                 16000, 1)
-            spin.set_value(int(self.settings[key]))
-            grid.attach(Gtk.Label(label=caption, xalign=0), 0, i, 1, 1)
-            grid.attach(spin, 1, i, 1, 1)
-            self.area_spins[key] = spin
-        settings_box.pack_start(expander, False, False, 0)
+        self.countdown_combo = Gtk.ComboBoxText()
+        for seconds in (0, 3, 5):
+            self.countdown_combo.append(str(seconds), 'Без задержки' if not seconds else f'{seconds} сек.')
+        self.countdown_combo.set_active_id(str(self.settings['countdown']))
+        if self.countdown_combo.get_active() < 0:
+            self.countdown_combo.set_active_id('0')
+        self._row(settings_box, 'Обратный отсчёт перед видеозаписью', self.countdown_combo)
         settings_box.pack_start(Gtk.Label(label='Горячие клавиши (добавляются при установке):\n'
                                            'Ctrl+Alt+R — начать, Ctrl+Alt+P — пауза, Ctrl+Alt+S — стоп.\n'
                                            'Изменять их можно в настройках клавиатуры GNOME.',
@@ -120,8 +114,7 @@ class SettingsWindowMixin:
         self.settings['audio_format'] = self.audio_format.get_active_id() or 'wav'
         self.settings['video_dir'] = self.video_dir.get_filename() or DEFAULTS['video_dir']
         self.settings['audio_dir'] = self.audio_dir.get_filename() or DEFAULTS['audio_dir']
-        for k, spin in self.area_spins.items():
-            self.settings[k] = spin.get_value_as_int()
+        self.settings['countdown'] = int(self.countdown_combo.get_active_id() or '0')
         save_settings(self.settings)
 
     def _save_click(self, *_):

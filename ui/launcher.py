@@ -1,6 +1,7 @@
 """LauncherMixin: GTK interface methods for the application controller."""
 from gi.repository import Gtk, Gdk, GdkPixbuf, GLib
 from recorder_config import BASE
+from ui.capture_sources import list_monitors, list_windows
 
 
 class LauncherMixin:
@@ -79,7 +80,7 @@ class LauncherMixin:
         line.set_margin_bottom(10)
         content.pack_start(line, False, False, 0)
         self.options_row = Gtk.Box(spacing=10)
-        self.options_row.set_halign(Gtk.Align.START)
+        self.options_row.set_halign(Gtk.Align.FILL)
         content.pack_start(self.options_row, False, False, 0)
         self.launcher_audio = Gtk.ToggleButton()
         self.launcher_audio.set_size_request(40, 40)
@@ -108,7 +109,19 @@ class LauncherMixin:
         self.options_row.pack_start(self.sources_button, False, False, 0)
         self.source_hint = Gtk.Label()
         self.options_row.pack_start(self.source_hint, False, False, 0)
-        for option in (self.launcher_audio, self.launcher_cursor, self.sources_button, self.source_hint):
+        self.video_source = Gtk.ComboBoxText()
+        self.video_source.set_size_request(200, -1)
+        self.video_source.set_tooltip_text('Предварительный выбор. Источник записи пока подтверждается в диалоге GNOME.')
+        renderer = self.video_source.get_cells()[0]
+        renderer.set_property('ellipsize', 3)
+        renderer.set_property('max-width-chars', 28)
+        self.video_source.connect('notify::popup-shown', self._source_popup)
+        self.options_row.pack_end(self.video_source, False, False, 0)
+        self._source_mode = None
+        self._selected_sources = {}
+        self._refreshing_sources = False
+        self.video_source.connect('changed', self._source_changed)
+        for option in (self.launcher_audio, self.launcher_cursor, self.sources_button, self.source_hint, self.video_source):
             option.show_all()
             option.set_no_show_all(True)
         line2 = Gtk.Box()
@@ -276,6 +289,45 @@ class LauncherMixin:
         self.sources_button.set_visible(audio)
         self.source_hint.set_visible(not video and not audio and self.selected_capture in ('window', 'screen'))
         self.source_hint.set_text('Выбор при запуске' if video else 'Снимок всего экрана')
+        visible = video and self.selected_capture in ('screen', 'window')
+        self.video_source.set_visible(visible)
+        if visible and self._source_mode != self.selected_capture:
+            self._refresh_video_sources()
+
+    def _source_changed(self, combo):
+        if not self._refreshing_sources and self._source_mode:
+            self._selected_sources[self._source_mode] = combo.get_active_id()
+
+    def _source_popup(self, combo, _param):
+        if combo.get_property('popup-shown'):
+            self._refresh_video_sources()
+
+    def _refresh_video_sources(self):
+        mode = self.selected_capture
+        if mode not in ('screen', 'window'):
+            return
+        self._source_mode = mode
+        self._refreshing_sources = True
+        try:
+            combo = self.video_source
+            combo.remove_all()
+            if mode == 'screen':
+                entries, default = list_monitors()
+                if not entries:
+                    entries, default = [('none', 'Экраны не найдены')], 'none'
+            else:
+                windows, error = list_windows()
+                entries = [('none', 'Нет')] + windows
+                default = 'none'
+                if error:
+                    entries.append(('portal', 'Выбрать в диалоге GNOME'))
+            for key, label in entries:
+                combo.append(key, label)
+            selected = self._selected_sources.get(mode)
+            combo.set_active_id(selected if selected in dict(entries) else default)
+            self._selected_sources[mode] = combo.get_active_id()
+        finally:
+            self._refreshing_sources = False
 
     def _record_clicked(self, _button):
         if self.recording or self.portal:
@@ -319,5 +371,7 @@ class LauncherMixin:
 
     def show_window(self):
         self.launcher.show_all()
+        if self.capture_kind == 'video' and self.selected_capture in ('screen', 'window'):
+            self._refresh_video_sources()
         self.launcher.present()
 

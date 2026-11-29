@@ -32,7 +32,7 @@ class FeedbackMixin:
 
     def _error(self, msg):
         self._status('Ошибка: ' + msg)
-        dialog = Gtk.MessageDialog(transient_for=self.launcher, flags=0,
+        dialog = Gtk.MessageDialog(transient_for=self.launcher if self.launcher.get_visible() else None, flags=0,
             message_type=Gtk.MessageType.ERROR, buttons=Gtk.ButtonsType.OK,
             text='Ошибка записи')
         dialog.format_secondary_text(str(msg))

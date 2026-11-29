@@ -60,6 +60,8 @@ class MutterSession:
             self.timeout = 0
 
     def _closed(self, *_):
+        if not self.session:
+            return
         self.session = None
         self.close()
         if self.ready:

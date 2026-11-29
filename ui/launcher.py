@@ -195,7 +195,7 @@ class LauncherMixin:
         close.add(self._button_icon('Close.png', 40, ratio=0.425))
         close.set_valign(Gtk.Align.CENTER)
         close.set_tooltip_text('Скрыть панель')
-        close.connect('clicked', lambda *_: self.launcher.hide())
+        close.connect('clicked', self._launcher_close)
         action_group.pack_start(close, False, False, 0)
 
         bottom.pack_start(mode_group, False, False, 0)
@@ -244,6 +244,8 @@ class LauncherMixin:
         return False
 
     def _launcher_close(self, *_):
+        self.video_source_popover.popdown()
+        self.sources_popover.popdown()
         self.launcher.hide()
         return True
 
@@ -349,6 +351,8 @@ class LauncherMixin:
         scroll.show_all()
 
     def _record_clicked(self, _button):
+        if getattr(self, '_syncing_record', False):
+            return
         if self.recording or self.portal:
             self.stop()
         elif getattr(self, '_photo_pending', False):

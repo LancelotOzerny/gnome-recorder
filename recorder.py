@@ -485,16 +485,22 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
                     self._error('Выбранное окно недоступно. Выберите окно снова.')
                     return
         direct = mode in ('screen', 'window') and source != 'portal'
-        callback = lambda info, error: self._portal_done(info, error, sources, mode)
+        def callback(info, error):
+            if self.portal is session:
+                self._portal_done(info, error, sources, mode)
         self._status('Подключение к выбранному источнику…' if direct else
                      'Выберите источник в системном диалоге…')
+        session = None
         try:
-            self.portal = MutterSession(callback, self.stop) if direct else PortalSession(callback)
+            session = MutterSession(callback, self.stop) if direct else PortalSession(callback)
+            self.portal = session
             self._button_states()
+            if self.portal is not session:
+                return
             if direct:
-                self.portal.start(mode, self.settings['cursor'], source)
+                session.start(mode, self.settings['cursor'], source)
             else:
-                self.portal.start(mode, self.settings['cursor'])
+                session.start(mode, self.settings['cursor'])
         except Exception as exc:
             if self.portal:
                 self.portal.close()
@@ -504,9 +510,7 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
 
     def _portal_done(self, info, error, sources, mode):
         if error:
-            if self.portal:
-                self.portal.close()
-                self.portal = None
+            self._close_capture()
             self._button_states()
             if error != 'Выбор отменён':
                 self._error(error)
@@ -519,10 +523,12 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
             self.recording.begin_video(self.settings, sources, node, fd, mode, size)
             self._status('Запись видео запущена')
         except Exception as exc:
-            self.recording._cleanup()
+            recording = self.recording
+            if recording:
+                recording.failed = True
+                recording._cleanup()
             self.recording = None
-            self.portal.close()
-            self.portal = None
+            self._close_capture()
             self._error(str(exc))
         self._button_states()
 
@@ -550,16 +556,18 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
             self.recording.stop()
             self._status('Сохраняем файл…')
         elif self.portal:
-            self.portal.close()
-            self.portal = None
+            self._close_capture()
             self._status('Выбор отменён')
             self._button_states()
 
+    def _close_capture(self):
+        session, self.portal = self.portal, None
+        if session:
+            session.close()
+
     def _finished(self, paths):
         self.recording = None
-        if self.portal:
-            self.portal.close()
-            self.portal = None
+        self._close_capture()
         self._button_states()
         if self.indicator:
             self.indicator.set_icon_full('media-record', 'GNOME Recorder')

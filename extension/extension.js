@@ -16,9 +16,10 @@ export default class RecorderSources extends Extension {
     }
 
     ListWindows() {
-        return global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null)
-            .filter(window => !window.is_skip_taskbar())
-            .map(window => [String(window.get_id()), window.get_title() || window.get_wm_class() || 'Окно'])
+        return global.get_window_actors()
+            .map(actor => actor.meta_window)
+            .filter(window => window && window.get_window_type() === Meta.WindowType.NORMAL && !window.skip_taskbar)
+            .map(window => [String(window.get_stable_sequence()), window.get_title() || window.get_wm_class() || 'Окно'])
             .sort((a, b) => a[1].localeCompare(b[1]));
     }
 }

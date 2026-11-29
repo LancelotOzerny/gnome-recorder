@@ -1,5 +1,5 @@
 """LauncherMixin: GTK interface methods for the application controller."""
-from gi.repository import Gtk, Gdk, GdkPixbuf, GLib
+from gi.repository import Gtk, Gdk, GdkPixbuf, GLib, Pango
 from recorder_config import BASE
 from ui.capture_sources import list_monitors, list_windows
 
@@ -109,19 +109,25 @@ class LauncherMixin:
         self.options_row.pack_start(self.sources_button, False, False, 0)
         self.source_hint = Gtk.Label()
         self.options_row.pack_start(self.source_hint, False, False, 0)
-        self.video_source = Gtk.ComboBoxText()
+        self.video_source = Gtk.MenuButton()
         self.video_source.set_size_request(200, -1)
-        self.video_source.set_tooltip_text('Предварительный выбор. Источник записи пока подтверждается в диалоге GNOME.')
-        renderer = self.video_source.get_cells()[0]
-        renderer.set_property('ellipsize', 3)
-        renderer.set_property('scale', 0.85)
-        renderer.set_property('max-width-chars', 28)
-        self.video_source.connect('notify::popup-shown', self._source_popup)
+        self.video_source_label = Gtk.Label()
+        self.video_source_label.set_ellipsize(Pango.EllipsizeMode.END)
+        self.video_source_label.set_max_width_chars(28)
+        attrs = Pango.AttrList()
+        attrs.insert(Pango.attr_scale_new(0.85))
+        self.video_source_label.set_attributes(attrs)
+        source_content = Gtk.Box(spacing=6)
+        source_content.pack_start(self.video_source_label, True, True, 0)
+        source_content.pack_end(Gtk.Image.new_from_icon_name('pan-down-symbolic', Gtk.IconSize.MENU), False, False, 0)
+        self.video_source.add(source_content)
+        self.video_source_popover = Gtk.Popover.new(self.video_source)
+        self.video_source_popover.set_position(Gtk.PositionType.BOTTOM)
+        self.video_source.set_popover(self.video_source_popover)
+        self.video_source_popover.connect('show', self._source_popup)
         self.options_row.pack_end(self.video_source, False, False, 0)
         self._source_mode = None
         self._selected_sources = {}
-        self._refreshing_sources = False
-        self.video_source.connect('changed', self._source_changed)
         for option in (self.launcher_audio, self.launcher_cursor, self.sources_button, self.source_hint, self.video_source):
             option.show_all()
             option.set_no_show_all(True)
@@ -295,43 +301,52 @@ class LauncherMixin:
         if visible and self._source_mode != self.selected_capture:
             self._refresh_video_sources()
 
-    def _source_changed(self, combo):
-        if not self._refreshing_sources and self._source_mode:
-            self._selected_sources[self._source_mode] = combo.get_active_id()
+    def _source_changed(self, _button, mode, key, label):
+        self._selected_sources[mode] = key
+        self.video_source_label.set_text(label)
+        self.video_source_popover.popdown()
 
-    def _source_popup(self, combo, _param):
-        if combo.get_property('popup-shown'):
-            self._refresh_video_sources()
+    def _source_popup(self, *_):
+        self._refresh_video_sources()
 
     def _refresh_video_sources(self):
         mode = self.selected_capture
         if mode not in ('screen', 'window'):
             return
         self._source_mode = mode
-        self._refreshing_sources = True
-        try:
-            combo = self.video_source
-            combo.remove_all()
-            if mode == 'screen':
-                entries, default = list_monitors()
-                if not entries:
-                    entries, default = [('none', 'Экраны не найдены')], 'none'
-            else:
-                windows, error = list_windows()
-                entries = [('none', 'Нет')] + windows
-                default = 'none'
-                if error:
-                    entries.append(('portal', 'Выбрать в диалоге GNOME'))
-                    combo.set_tooltip_text('Для списка окон включите расширение GNOME Recorder Sources и войдите в сеанс повторно.')
-            if mode == 'screen' or not error:
-                combo.set_tooltip_text('Предварительный выбор. Источник записи пока подтверждается в диалоге GNOME.')
-            for key, label in entries:
-                combo.append(key, label)
-            selected = self._selected_sources.get(mode)
-            combo.set_active_id(selected if selected in dict(entries) else default)
-            self._selected_sources[mode] = combo.get_active_id()
-        finally:
-            self._refreshing_sources = False
+        error = None
+        if mode == 'screen':
+            entries, default = list_monitors()
+            if not entries:
+                entries, default = [('none', 'Экраны не найдены')], 'none'
+        else:
+            windows, error = list_windows()
+            entries = [('none', 'Нет')] + windows
+            default = 'none'
+            if error:
+                entries.append(('portal', 'Выбрать в диалоге GNOME'))
+        selected = self._selected_sources.get(mode)
+        labels = dict(entries)
+        if selected not in labels:
+            selected = default
+        self._selected_sources[mode] = selected
+        self.video_source_label.set_text(labels[selected])
+        self.video_source.set_tooltip_text(error or 'Предварительный выбор источника')
+        old = self.video_source_popover.get_child()
+        if old:
+            self.video_source_popover.remove(old)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin=6)
+        for key, label in entries:
+            button = Gtk.ModelButton(text=label)
+            button.connect('clicked', self._source_changed, mode, key, label)
+            box.pack_start(button, False, False, 0)
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_propagate_natural_height(True)
+        scroll.set_max_content_height(220)
+        scroll.add(box)
+        self.video_source_popover.add(scroll)
+        scroll.show_all()
 
     def _record_clicked(self, _button):
         if self.recording or self.portal:

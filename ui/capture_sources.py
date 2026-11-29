@@ -31,8 +31,8 @@ def list_windows():
             'io.github.lancy.GnomeRecorder.Sources', 'ListWindows', None,
             GLib.VariantType.new('(a(ss))'), Gio.DBusCallFlags.NONE, 1000, None)
         return list(reply.unpack()[0]), None
-    except (GLib.Error, OSError):
-        pass
+    except (GLib.Error, OSError) as exc:
+        extension_error = str(exc)
     try:
         bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         result = bus.call_sync(
@@ -48,4 +48,4 @@ def list_windows():
         entries.sort(key=lambda item: item[1].casefold())
         return entries, None
     except (GLib.Error, OSError) as exc:
-        return [], str(exc)
+        return [], 'Расширение: ' + extension_error + '\nGNOME: ' + str(exc)

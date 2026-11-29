@@ -343,6 +343,8 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
         self.portal = None
         self._area_selector = None
         self._selected_area = None
+        self._area_border_timer = 0
+        self._area_border_active = False
         self._countdown_id = 0
         self._countdown_dialog = None
         self.mode = 'screen'
@@ -611,6 +613,8 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
         try:
             self.recording.begin_video(self.settings, sources, node, fd, mode, size)
             self._status('Запись видео запущена')
+            if self.mode == 'area' and self._selected_area:
+                self._start_area_border()
         except Exception as exc:
             recording = self.recording
             if recording:
@@ -657,7 +661,41 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
             self._status('Выбор отменён')
             self._button_states()
 
+    def _area_border_call(self, method, params=None):
+        try:
+            self.bus.call_sync('org.gnome.Shell', '/io/github/lancy/GnomeRecorder/Sources',
+                'io.github.lancy.GnomeRecorder.Sources', method, params,
+                None, Gio.DBusCallFlags.NONE, 500, None)
+            return True
+        except GLib.Error as exc:
+            print('Area border:', exc, flush=True)
+            return False
+
+    def _start_area_border(self):
+        if self._area_border_timer:
+            return
+        self._area_border_active = self._area_border_call(
+            'ShowAreaBorder', GLib.Variant('(iiii)', self._selected_area))
+        if self._area_border_active:
+            self._area_border_timer = GLib.timeout_add_seconds(1, self._refresh_area_border)
+
+    def _refresh_area_border(self):
+        if not self.recording or not self._area_border_call(
+                'ShowAreaBorder', GLib.Variant('(iiii)', self._selected_area)):
+            self._area_border_timer = 0
+            return False
+        return True
+
+    def _hide_area_border(self):
+        if self._area_border_timer:
+            GLib.source_remove(self._area_border_timer)
+            self._area_border_timer = 0
+        if self._area_border_active:
+            self._area_border_call('HideAreaBorder')
+            self._area_border_active = False
+
     def _close_capture(self):
+        self._hide_area_border()
         session, self.portal = self.portal, None
         if session:
             session.close()

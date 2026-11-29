@@ -312,8 +312,6 @@ class LauncherMixin:
     def _open_capture_selector(self):
         if self.selected_capture == 'area':
             self.select_area()
-        elif self.selected_capture == 'window':
-            self._choose_window()
 
     def _update_options(self):
         if not hasattr(self, 'options_row'):

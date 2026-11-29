@@ -1,4 +1,5 @@
 """Fullscreen, transparent drag selection on a single monitor."""
+import cairo
 from gi.repository import Gtk, Gdk
 
 
@@ -15,12 +16,16 @@ class AreaSelector:
             window = Gtk.Window()
             window.set_decorated(False)
             window.set_app_paintable(True)
+            css = Gtk.CssProvider()
+            css.load_from_data(b'window, drawingarea { background-color: transparent; background-image: none; }')
+            window.get_style_context().add_provider(css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
             window.set_keep_above(True)
             visual = screen.get_rgba_visual()
             if visual:
                 window.set_visual(visual)
             canvas = Gtk.DrawingArea()
             window.add(canvas)
+            canvas.get_style_context().add_provider(css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
             canvas.add_events(Gdk.EventMask.BUTTON_PRESS_MASK |
                               Gdk.EventMask.BUTTON_RELEASE_MASK |
                               Gdk.EventMask.POINTER_MOTION_MASK)
@@ -46,11 +51,12 @@ class AreaSelector:
         return int(min(x,u)), int(min(y,v)), int(abs(u-x)), int(abs(v-y))
 
     def _draw(self, widget, cr, state):
-        cr.set_source_rgba(0, 0, 0, 0.45)
+        cr.set_operator(cairo.OPERATOR_SOURCE)
+        cr.set_source_rgba(0, 0, 0, 0)
         cr.paint()
+        cr.set_operator(cairo.OPERATOR_OVER)
         if state['start'] is not None:
             x,y,w,h = self._rect(state)
-            import cairo
             cr.set_operator(cairo.OPERATOR_CLEAR)
             cr.rectangle(x,y,w,h)
             cr.fill()
@@ -59,6 +65,9 @@ class AreaSelector:
             cr.set_line_width(2)
             cr.rectangle(x,y,w,h)
             cr.stroke()
+        cr.set_source_rgba(0.08,0.08,0.08,0.85)
+        cr.rectangle(14,8,470,38)
+        cr.fill()
         cr.set_source_rgb(1,1,1)
         cr.select_font_face('Sans')
         cr.set_font_size(18)

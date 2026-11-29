@@ -2,6 +2,10 @@
 set -euo pipefail
 
 echo 'GNOME Recorder — установка для Ubuntu / GNOME'
+if [[ "$EUID" -eq 0 ]]; then
+  echo "Запускайте установщик от обычного пользователя, без sudo."
+  exit 1
+fi
 # Зависимости устанавливаются отдельно, чтобы обновление приложения не
 # зависело от недоступных сторонних репозиториев APT.
 if [[ "${1:-}" == "--deps" ]]; then
@@ -18,6 +22,7 @@ APP_DIR="$HOME/.local/share/gnome-recorder"
 mkdir -p "$APP_DIR" "$HOME/.local/share/applications" "$HOME/.config/autostart"
 cp "$(dirname "$0")/recorder.py" "$APP_DIR/recorder.py"
 cp "$(dirname "$0")/recorder_config.py" "$APP_DIR/recorder_config.py"
+cp "$(dirname "$0")/mutter_capture.py" "$APP_DIR/mutter_capture.py"
 mkdir -p "$APP_DIR/ui"
 cp "$(dirname "$0")"/ui/*.py "$APP_DIR/ui/"
 # Копируем иконки интерфейса вместе с программой.
@@ -39,6 +44,19 @@ EOF
 cp "$HOME/.local/share/applications/io.github.lancy.GnomeRecorder.desktop" \
    "$HOME/.config/autostart/io.github.lancy.GnomeRecorder.desktop"
 
+# Optional read-only GNOME Shell integration for native Wayland windows.
+EXT_UUID="recorder-sources@lancy-dev.ru"
+EXT_DIR="$HOME/.local/share/gnome-shell/extensions/$EXT_UUID"
+mkdir -p "$EXT_DIR"
+cp "$(dirname "$0")/extension/metadata.json" "$(dirname "$0")/extension/extension.js" "$EXT_DIR/"
+echo "Расширение установлено: $EXT_DIR"
+echo "После обновления расширения требуется повторный вход в сеанс GNOME."
+if command -v gnome-extensions >/dev/null; then
+  if ! gnome-extensions enable "$EXT_UUID"; then
+    echo "Для списка окон выйдите из сеанса, войдите снова и выполните: gnome-extensions enable $EXT_UUID"
+  fi
+fi
+
 # GSettings customized shortcuts (do not overwrite existing bindings).
 python3 "$(dirname "$0")/shortcuts.py" install "$APP_DIR/recorder.py"
 echo
@@ -47,13 +65,3 @@ echo "Запуск: /usr/bin/python3 $APP_DIR/recorder.py"
 echo 'Вход в систему: автозапуск включён (можно отключить в Приложениях автозагрузки).'
 echo 'Горячие клавиши: Ctrl+Alt+R, Ctrl+Alt+P, Ctrl+Alt+S.'
 
-# Optional read-only GNOME Shell integration for native Wayland windows.
-EXT_UUID="recorder-sources@lancy-dev.ru"
-EXT_DIR="$HOME/.local/share/gnome-shell/extensions/$EXT_UUID"
-mkdir -p "$EXT_DIR"
-cp "$(dirname "$0")"/extension/{metadata.json,extension.js} "$EXT_DIR/"
-if command -v gnome-extensions >/dev/null; then
-  if ! gnome-extensions enable "$EXT_UUID"; then
-    echo "Для списка окон выйдите из сеанса, войдите снова и выполните: gnome-extensions enable $EXT_UUID"
-  fi
-fi

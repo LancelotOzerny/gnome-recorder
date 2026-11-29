@@ -3,23 +3,33 @@ from gi.repository import Gdk, Gio, GLib
 
 
 def list_monitors():
-    display = Gdk.Display.get_default()
-    if display is None:
+    """Use Mutter connector names rather than GTK monitor indices."""
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        reply = bus.call_sync('org.gnome.Mutter.DisplayConfig',
+            '/org/gnome/Mutter/DisplayConfig', 'org.gnome.Mutter.DisplayConfig',
+            'GetCurrentState', None, None, Gio.DBusCallFlags.NONE, 2000, None)
+        _, monitors, logical, _ = reply.unpack()
+        physical = {spec[0]: (spec, modes) for spec, modes, props in monitors}
+        entries, default = [], None
+        for _, _, _, _, primary, specs, _ in logical:
+            for spec in specs:
+                connector = spec[0]
+                if connector not in physical:
+                    continue
+                info, modes = physical[connector]
+                current = next((m for m in modes if m[-1].get('is-current')), None)
+                size = f' ({current[1]}×{current[2]})' if current else ''
+                label = f'экран {len(entries)+1}: {info[2] or connector}{size}'
+                if primary:
+                    label += ' (основной)'
+                    if default is None:
+                        default = connector
+                entries.append((connector, label))
+        return entries, default or (entries[0][0] if entries else None)
+    except (GLib.Error, OSError, ValueError) as exc:
+        print('Monitor discovery:', exc, flush=True)
         return [], None
-    primary = display.get_primary_monitor()
-    entries = []
-    default = None
-    for index in range(display.get_n_monitors()):
-        monitor = display.get_monitor(index)
-        rect = monitor.get_geometry()
-        key = str(index)
-        name = monitor.get_model() or 'Экран ' + str(index + 1)
-        label = f'экран {index + 1}: {name} ({rect.width}×{rect.height})'
-        if monitor == primary:
-            label += ' (основной)'
-            default = key
-        entries.append((key, label))
-    return entries, default or (entries[0][0] if entries else None)
 
 
 def list_windows():
@@ -28,7 +38,7 @@ def list_windows():
         bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         reply = bus.call_sync(
             'org.gnome.Shell', '/io/github/lancy/GnomeRecorder/Sources',
-            'io.github.lancy.GnomeRecorder.Sources', 'ListWindows', None,
+            'io.github.lancy.GnomeRecorder.Sources', 'ListCaptureWindows', None,
             GLib.VariantType.new('(a(ss))'), Gio.DBusCallFlags.NONE, 1000, None)
         return list(reply.unpack()[0]), None
     except (GLib.Error, OSError) as exc:

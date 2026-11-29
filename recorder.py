@@ -235,7 +235,7 @@ class Recording:
         directory.mkdir(parents=True, exist_ok=True)
         base = 'Видео ' + datetime.now().strftime('%Y-%m-%d %H-%M-%S')
         dest = directory / (base + '.mp4')
-        video = ('pipewiresrc fd=' + str(fd) + ' path=' + str(node) +
+        video = ('pipewiresrc ' + (('fd=' + str(fd) + ' ') if fd is not None else '') + 'path=' + str(node) +
                  ' do-timestamp=true ! queue ! videoconvert ! videorate ! '
                  'video/x-raw,framerate=30/1 ! ')
         if mode == 'area':
@@ -329,6 +329,8 @@ class Recording:
 
 from ui.settings_window import SettingsWindowMixin
 from ui.launcher import LauncherMixin
+from mutter_capture import MutterSession
+from ui.capture_sources import list_monitors, list_windows
 from ui.indicator import IndicatorMixin
 from ui.feedback import FeedbackMixin
 
@@ -462,13 +464,37 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
         if self.settings['audio_in_video'] and not sources:
             self._error('Включена запись звука, но не выбрано ни одного устройства. Выберите устройство на вкладке «Аудио» или выключите звук.')
             return
-        self._status('Выберите экран или окно в системном диалоге…')
-        self.portal = PortalSession(lambda info, error: self._portal_done(info, error, sources, mode))
-        self._button_states()
+        source = getattr(self, '_selected_sources', {}).get(mode)
+        if mode == 'screen':
+            entries, default = list_monitors()
+            if source is None:
+                source = default
+            if source not in dict(entries):
+                self._error('Выбранный экран недоступен. Выберите экран снова.')
+                return
+        elif mode == 'window':
+            if source in (None, 'none'):
+                self._error('Выберите окно на панели записи.')
+                return
+            if source != 'portal':
+                entries, error = list_windows()
+                if error or source not in dict(entries):
+                    self._error('Выбранное окно недоступно. Выберите окно снова.')
+                    return
+        direct = mode in ('screen', 'window') and source != 'portal'
+        callback = lambda info, error: self._portal_done(info, error, sources, mode)
+        self._status('Подключение к выбранному источнику…' if direct else
+                     'Выберите источник в системном диалоге…')
         try:
-            self.portal.start(mode, self.settings['cursor'])
+            self.portal = MutterSession(callback, self.stop) if direct else PortalSession(callback)
+            self._button_states()
+            if direct:
+                self.portal.start(mode, self.settings['cursor'], source)
+            else:
+                self.portal.start(mode, self.settings['cursor'])
         except Exception as exc:
-            self.portal.close()
+            if self.portal:
+                self.portal.close()
             self.portal = None
             self._button_states()
             self._error(str(exc))

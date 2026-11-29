@@ -331,7 +331,7 @@ class LauncherMixin:
             selected = default
         self._selected_sources[mode] = selected
         self.video_source_label.set_text(labels[selected])
-        self.video_source.set_tooltip_text(error or 'Предварительный выбор источника')
+        self.video_source.set_tooltip_text(error or 'Источник видеозаписи')
         old = self.video_source_popover.get_child()
         if old:
             self.video_source_popover.remove(old)

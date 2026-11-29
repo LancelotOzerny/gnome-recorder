@@ -114,6 +114,7 @@ class LauncherMixin:
         self.video_source.set_tooltip_text('Предварительный выбор. Источник записи пока подтверждается в диалоге GNOME.')
         renderer = self.video_source.get_cells()[0]
         renderer.set_property('ellipsize', 3)
+        renderer.set_property('scale', 0.85)
         renderer.set_property('max-width-chars', 28)
         self.video_source.connect('notify::popup-shown', self._source_popup)
         self.options_row.pack_end(self.video_source, False, False, 0)
@@ -321,6 +322,9 @@ class LauncherMixin:
                 default = 'none'
                 if error:
                     entries.append(('portal', 'Выбрать в диалоге GNOME'))
+                    combo.set_tooltip_text('Для списка окон включите расширение GNOME Recorder Sources и войдите в сеанс повторно.')
+            if mode == 'screen' or not error:
+                combo.set_tooltip_text('Предварительный выбор. Источник записи пока подтверждается в диалоге GNOME.')
             for key, label in entries:
                 combo.append(key, label)
             selected = self._selected_sources.get(mode)

@@ -46,3 +46,14 @@ echo 'Установка завершена.'
 echo "Запуск: /usr/bin/python3 $APP_DIR/recorder.py"
 echo 'Вход в систему: автозапуск включён (можно отключить в Приложениях автозагрузки).'
 echo 'Горячие клавиши: Ctrl+Alt+R, Ctrl+Alt+P, Ctrl+Alt+S.'
+
+# Optional read-only GNOME Shell integration for native Wayland windows.
+EXT_UUID="recorder-sources@lancy-dev.ru"
+EXT_DIR="$HOME/.local/share/gnome-shell/extensions/$EXT_UUID"
+mkdir -p "$EXT_DIR"
+cp "$(dirname "$0")"/extension/{metadata.json,extension.js} "$EXT_DIR/"
+if command -v gnome-extensions >/dev/null; then
+  if ! gnome-extensions enable "$EXT_UUID"; then
+    echo "Для списка окон выйдите из сеанса, войдите снова и выполните: gnome-extensions enable $EXT_UUID"
+  fi
+fi

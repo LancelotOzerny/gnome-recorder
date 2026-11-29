@@ -14,9 +14,9 @@ def list_monitors():
         rect = monitor.get_geometry()
         key = str(index)
         name = monitor.get_model() or 'Экран ' + str(index + 1)
-        label = f'{name} ({rect.width}×{rect.height})'
+        label = f'экран {index + 1}: {name} ({rect.width}×{rect.height})'
         if monitor == primary:
-            label = 'Основной: ' + label
+            label += ' (основной)'
             default = key
         entries.append((key, label))
     return entries, default or (entries[0][0] if entries else None)
@@ -24,6 +24,15 @@ def list_monitors():
 
 def list_windows():
     """Use Shell introspection only if the compositor allows this caller."""
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        reply = bus.call_sync(
+            'org.gnome.Shell', '/io/github/lancy/GnomeRecorder/Sources',
+            'io.github.lancy.GnomeRecorder.Sources', 'ListWindows', None,
+            GLib.VariantType.new('(a(ss))'), Gio.DBusCallFlags.NONE, 1000, None)
+        return list(reply.unpack()[0]), None
+    except (GLib.Error, OSError):
+        pass
     try:
         bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         result = bus.call_sync(

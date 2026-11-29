@@ -43,6 +43,16 @@ def list_windows():
         return list(reply.unpack()[0]), None
     except (GLib.Error, OSError) as exc:
         extension_error = str(exc)
+    # Version 1 is often still loaded in Shell until the next login.
+    # Its stable sequence IDs are suitable for listing, not direct capture.
+    try:
+        reply = bus.call_sync(
+            'org.gnome.Shell', '/io/github/lancy/GnomeRecorder/Sources',
+            'io.github.lancy.GnomeRecorder.Sources', 'ListWindows', None,
+            GLib.VariantType.new('(a(ss))'), Gio.DBusCallFlags.NONE, 1000, None)
+        return [('legacy:' + key, title) for key, title in reply.unpack()[0]], None
+    except (GLib.Error, OSError, UnboundLocalError):
+        pass
     try:
         bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         result = bus.call_sync(

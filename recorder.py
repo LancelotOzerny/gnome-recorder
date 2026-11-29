@@ -476,6 +476,9 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
             if source in (None, 'none'):
                 self._error('Выберите окно на панели записи.')
                 return
+            if source.startswith('legacy:'):
+                self._error('Список окон получен от старой версии расширения. Выйдите из сеанса GNOME и войдите снова для прямой записи.')
+                return
             if source != 'portal':
                 entries, error = list_windows()
                 if error or source not in dict(entries):

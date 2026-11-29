@@ -98,11 +98,23 @@ class LauncherMixin:
         self.launcher_cursor.set_tooltip_text('Показывать курсор')
         self.launcher_cursor.set_active(self.settings['cursor'])
         self.options_row.pack_start(self.launcher_cursor, False, False, 0)
-        self.sources_button = Gtk.MenuButton(label='Источники звука')
+        self.sources_button = Gtk.MenuButton()
+        self.sources_button.set_size_request(200, -1)
+        self.audio_source_label = Gtk.Label(label='Источники звука')
+        self.audio_source_label.set_ellipsize(Pango.EllipsizeMode.END)
+        self.audio_source_label.set_max_width_chars(28)
+        audio_attrs = Pango.AttrList()
+        audio_attrs.insert(Pango.attr_scale_new(0.85))
+        self.audio_source_label.set_attributes(audio_attrs)
+        audio_content = Gtk.Box(spacing=6)
+        audio_content.pack_start(self.audio_source_label, True, True, 0)
+        audio_content.pack_end(Gtk.Image.new_from_icon_name('pan-down-symbolic', Gtk.IconSize.MENU), False, False, 0)
+        self.sources_button.add(audio_content)
         self.sources_popover = Gtk.Popover.new(self.sources_button)
         self.sources_button.set_popover(self.sources_popover)
-        self.sources_button.connect('clicked', self._show_launcher_sources)
-        self.options_row.pack_start(self.sources_button, False, False, 0)
+        self.sources_popover.set_position(Gtk.PositionType.BOTTOM)
+        self.sources_popover.connect('show', self._show_launcher_sources)
+        self.options_row.pack_end(self.sources_button, False, False, 0)
         self.source_hint = Gtk.Label()
         self.options_row.pack_start(self.source_hint, False, False, 0)
         self.video_source = Gtk.MenuButton()
@@ -122,9 +134,13 @@ class LauncherMixin:
         self.video_source.set_popover(self.video_source_popover)
         self.video_source_popover.connect('show', self._source_popup)
         self.options_row.pack_end(self.video_source, False, False, 0)
+        self.window_source_button = Gtk.Button(label='Выбрать окно…')
+        self.window_source_button.set_size_request(200, -1)
+        self.window_source_button.connect('clicked', self._choose_window)
+        self.options_row.pack_end(self.window_source_button, False, False, 0)
         self._source_mode = None
         self._selected_sources = {}
-        for option in (self.launcher_audio, self.launcher_cursor, self.sources_button, self.source_hint, self.video_source):
+        for option in (self.launcher_audio, self.launcher_cursor, self.sources_button, self.source_hint, self.video_source, self.window_source_button):
             option.show_all()
             option.set_no_show_all(True)
         line2 = Gtk.Box()
@@ -200,7 +216,7 @@ class LauncherMixin:
         bottom.pack_start(Gtk.Box(), True, True, 0)
         bottom.pack_start(action_group, False, False, 0)
         self.kind_buttons['video'].set_active(True)
-        self._capture(self.selected_capture)
+        self._capture(self.selected_capture, interactive=False)
         self._launcher_states()
 
     @staticmethod
@@ -252,6 +268,8 @@ class LauncherMixin:
                 # One selection of photo mode permits exactly one screenshot.
                 self._photo_completed = False
             self._launcher_states()
+            if kind == 'video' and self.launcher.get_visible():
+                self._open_capture_selector()
 
     def _launcher_option_changed(self, button, other):
         if other.get_active() != button.get_active():
@@ -266,13 +284,18 @@ class LauncherMixin:
             item = Gtk.CheckButton(label=check.get_label())
             item.set_active(check.get_active())
             item.connect('toggled', self._launcher_option_changed, check)
+            item.connect('toggled', lambda *_: self._update_audio_label())
             box.pack_start(item, False, False, 0)
         if not self.source_checks:
             box.pack_start(Gtk.Label(label='Устройства не найдены'), False, False, 0)
         self.sources_popover.add(box)
         box.show_all()
 
-    def _capture(self, mode):
+    def _update_audio_label(self):
+        count = len(self.get_sources())
+        self.audio_source_label.set_text(f'Источники звука: {count}' if count else 'Источники звука: нет')
+
+    def _capture(self, mode, interactive=True):
         # Плитки выбирают источник; запуск выполняет центральная кнопка.
         self.selected_capture = mode
         self.mode = mode
@@ -283,6 +306,14 @@ class LauncherMixin:
             else:
                 context.remove_class('selected-capture')
         self._update_options()
+        if interactive and self.capture_kind == 'video':
+            self._open_capture_selector()
+
+    def _open_capture_selector(self):
+        if self.selected_capture == 'area':
+            self.select_area()
+        elif self.selected_capture == 'window':
+            self._choose_window()
 
     def _update_options(self):
         if not hasattr(self, 'options_row'):
@@ -292,12 +323,67 @@ class LauncherMixin:
         self.launcher_audio.set_visible(video)
         self.launcher_cursor.set_visible(video)
         self.sources_button.set_visible(audio)
+        if audio:
+            self._update_audio_label()
         self.source_hint.set_visible(not video and not audio and self.selected_capture in ('window', 'screen'))
         self.source_hint.set_text('Выбор при запуске' if video else 'Снимок всего экрана')
-        visible = video and self.selected_capture in ('screen', 'window')
+        area = video and self.selected_capture == 'area'
+        self.source_hint.set_visible(area or (not video and not audio and self.selected_capture in ('window', 'screen')))
+        if area:
+            rect = self._selected_area
+            self.source_hint.set_text(f'{rect[2]}×{rect[3]}' if rect else 'Область не выбрана')
+        self.window_source_button.set_visible(video and self.selected_capture == 'window')
+        visible = video and self.selected_capture == 'screen'
         self.video_source.set_visible(visible)
         if visible and self._source_mode != self.selected_capture:
             self._refresh_video_sources()
+
+    def _choose_window(self, *_):
+        if self.recording or self.portal or self._area_selector or self._countdown_id:
+            return
+        windows, error = list_windows()
+        dialog = Gtk.Dialog(title='Выбор окна', transient_for=self.launcher,
+                            flags=Gtk.DialogFlags.MODAL)
+        dialog.set_default_size(460, 340)
+        dialog.add_button('Отмена', Gtk.ResponseType.CANCEL)
+        choose = dialog.add_button('Выбрать', Gtk.ResponseType.OK)
+        choose.set_sensitive(False)
+        box = dialog.get_content_area()
+        box.set_spacing(8)
+        box.set_border_width(12)
+        if error:
+            hint = Gtk.Label(label='Не удалось получить список окон.')
+            hint.set_tooltip_text(error)
+            box.pack_start(hint, False, False, 0)
+        entries = windows if not error else [('portal', 'Выбрать в диалоге GNOME')]
+        model = Gtk.ListStore(str, str)
+        for key, title in entries:
+            model.append([key, title])
+        tree = Gtk.TreeView(model=model)
+        tree.set_headers_visible(False)
+        renderer = Gtk.CellRendererText()
+        renderer.set_property('ellipsize', Pango.EllipsizeMode.END)
+        tree.append_column(Gtk.TreeViewColumn('Окно', renderer, text=1))
+        selection = tree.get_selection()
+        selection.connect('changed', lambda sel: choose.set_sensitive(sel.get_selected()[1] is not None))
+        tree.connect('row-activated', lambda *_: dialog.response(Gtk.ResponseType.OK))
+        scroll = Gtk.ScrolledWindow()
+        scroll.add(tree)
+        box.pack_start(scroll, True, True, 0)
+        for row in model:
+            if row[0] == self._selected_sources.get('window'):
+                selection.select_path(row.path)
+                break
+        dialog.show_all()
+        response = dialog.run()
+        if response == Gtk.ResponseType.OK:
+            selected_model, iterator = selection.get_selected()
+            if iterator is not None:
+                key, title = selected_model[iterator][:2]
+                self._selected_sources['window'] = key
+                self.window_source_button.set_label(title if len(title) <= 27 else title[:24] + '…')
+                self.window_source_button.set_tooltip_text(title)
+        dialog.destroy()
 
     def _source_changed(self, _button, mode, key, label):
         self._selected_sources[mode] = key
@@ -390,7 +476,7 @@ class LauncherMixin:
 
     def show_window(self):
         self.launcher.show_all()
-        if self.capture_kind == 'video' and self.selected_capture in ('screen', 'window'):
+        if self.capture_kind == 'video' and self.selected_capture == 'screen':
             self._refresh_video_sources()
         self.launcher.present()
 

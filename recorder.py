@@ -342,6 +342,7 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
         self.recording = None
         self.portal = None
         self._area_selector = None
+        self._selected_area = None
         self._countdown_id = 0
         self._countdown_dialog = None
         self.mode = 'screen'
@@ -489,27 +490,36 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
                     self._error('Выбранное окно недоступно. Выберите окно снова.')
                     return
         if mode == 'area':
-            self._area_panel_visible = self.launcher.get_visible()
-            self.launcher.hide()
-            try:
-                self._area_selector = AreaSelector(self.launcher, lambda rect: self._area_done(rect, sources))
-                self._button_states()
-            except Exception as exc:
-                if self._area_panel_visible:
-                    self.launcher.show()
-                self._error(str(exc))
-            return
+            source = self._selected_area
+            if source is None:
+                self._error('Сначала выделите область на панели записи.')
+                return
         self._schedule_video(mode, source, sources)
 
-    def _area_done(self, rect, sources):
+    def select_area(self):
+        if self.portal or self.recording or self._area_selector or self._countdown_id:
+            return
+        self._area_panel_visible = self.launcher.get_visible()
+        self.launcher.hide()
+        try:
+            self._area_selector = AreaSelector(self.launcher, self._area_done)
+            self._button_states()
+        except Exception as exc:
+            if self._area_panel_visible:
+                self.launcher.show()
+            self._error(str(exc))
+
+    def _area_done(self, rect):
         self._area_selector = None
+        if rect is not None:
+            self._selected_area = rect
+            self._status(f'Область: {rect[2]}×{rect[3]}')
+        else:
+            self._status('Выбор области отменён')
+        self._button_states()
         if self._area_panel_visible:
             self.launcher.show()
-        if rect is None:
-            self._status('Выбор области отменён')
-            self._button_states()
-            return
-        self._schedule_video('area', rect, sources)
+            self.launcher.present()
 
     def _schedule_video(self, mode, source, sources):
         seconds = self.settings['countdown']

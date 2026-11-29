@@ -177,13 +177,19 @@ def has_encoder(name):
 
 
 def audio_mix_chain(sources, encoder):
-    """Returns a GStreamer launch string for 1+ audio devices mixed to one stream."""
+    """Keep native audio timestamps and buffer each input before encoding."""
     if not sources:
         return None
-    head = 'audiomixer name=amix ! audioconvert ! audioresample ! ' + encoder
-    tails = ' '.join('pulsesrc device=' + gst_quote(src) +
-                     ' do-timestamp=true ! queue ! audioconvert ! audioresample ! amix.'
-                     for src in sources)
+    queue = 'queue max-size-buffers=0 max-size-bytes=0 max-size-time=3000000000'
+    def input_chain(src):
+        return ('pulsesrc device=' + gst_quote(src) +
+                ' buffer-time=200000 latency-time=20000 ! ' + queue +
+                ' ! audioconvert ! audioresample ! audio/x-raw,rate=48000,channels=2')
+    if len(sources) == 1:
+        return input_chain(sources[0]) + ' ! ' + encoder, ''
+    head = ('audiomixer name=amix latency=200000000 ! audioconvert ! audioresample ! '
+            + queue + ' ! ' + encoder)
+    tails = ' '.join(input_chain(src) + ' ! amix.' for src in sources)
     return head, tails
 
 
@@ -306,7 +312,10 @@ class Recording:
         return False
 
     def _bus_msg(self, bus, msg, pipeline):
-        if msg.type == Gst.MessageType.ERROR:
+        if msg.type == Gst.MessageType.WARNING:
+            warning, debug = msg.parse_warning()
+            print('GStreamer warning:', warning, debug or '', flush=True)
+        elif msg.type == Gst.MessageType.ERROR:
             err, debug = msg.parse_error()
             self.failed = True
             self.error_cb(str(err) + ('\n' + debug if debug else ''))

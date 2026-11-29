@@ -1,7 +1,7 @@
 {
   "uuid": "recorder-sources@lancy-dev.ru",
   "name": "GNOME Recorder Sources",
-  "description": "Read-only window list for GNOME Recorder. Window titles are accessible to local session bus clients while enabled.",
+  "description": "Window discovery, interactive area selection and recording border for GNOME Recorder.",
   "shell-version": [
     "45",
     "46",
@@ -10,5 +10,5 @@
     "49",
     "50"
   ],
-  "version": 3
+  "version": 4
 }

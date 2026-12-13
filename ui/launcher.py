@@ -264,11 +264,8 @@ class LauncherMixin:
     def _select_kind(self, button, kind):
         if button.get_active():
             self.capture_kind = kind
-            if kind == 'photo':
-                # One selection of photo mode permits exactly one screenshot.
-                self._photo_completed = False
             self._launcher_states()
-            if kind == 'video' and self.launcher.get_visible():
+            if kind in ('video', 'photo') and self.launcher.get_visible():
                 self._open_capture_selector()
 
     def _launcher_option_changed(self, button, other):
@@ -306,7 +303,7 @@ class LauncherMixin:
             else:
                 context.remove_class('selected-capture')
         self._update_options()
-        if interactive and self.capture_kind == 'video':
+        if interactive and self.capture_kind in ('video', 'photo'):
             self._open_capture_selector()
 
     def _open_capture_selector(self):
@@ -318,20 +315,19 @@ class LauncherMixin:
             return
         video = self.capture_kind == 'video'
         audio = self.capture_kind == 'audio'
+        visual = self.capture_kind in ('video', 'photo')
         self.launcher_audio.set_visible(video)
-        self.launcher_cursor.set_visible(video)
+        self.launcher_cursor.set_visible(visual)
         self.sources_button.set_visible(audio)
         if audio:
             self._update_audio_label()
-        self.source_hint.set_visible(not video and not audio and self.selected_capture in ('window', 'screen'))
-        self.source_hint.set_text('Выбор при запуске' if video else 'Снимок всего экрана')
-        area = video and self.selected_capture == 'area'
-        self.source_hint.set_visible(area or (not video and not audio and self.selected_capture in ('window', 'screen')))
+        area = visual and self.selected_capture == 'area'
+        self.source_hint.set_visible(area)
         if area:
             rect = self._selected_area
             self.source_hint.set_text(f'{rect[2]}×{rect[3]}' if rect else 'Область не выбрана')
-        self.window_source_button.set_visible(video and self.selected_capture == 'window')
-        visible = video and self.selected_capture == 'screen'
+        self.window_source_button.set_visible(visual and self.selected_capture == 'window')
+        visible = visual and self.selected_capture == 'screen'
         self.video_source.set_visible(visible)
         if visible and self._source_mode != self.selected_capture:
             self._refresh_video_sources()
@@ -433,13 +429,13 @@ class LauncherMixin:
     def _record_clicked(self, _button):
         if getattr(self, '_syncing_record', False):
             return
-        if self.recording or self.portal or self._area_selector or self._countdown_id:
-            self.stop()
-        elif getattr(self, '_photo_pending', False):
+        if getattr(self, '_photo_pending', False):
             return
+        elif self.recording or self.portal or self._area_selector or self._countdown_id:
+            self.stop()
         elif self.capture_kind == 'video':
             self.start_video(self.selected_capture)
-        elif self.capture_kind == 'photo' and not getattr(self, '_photo_completed', False):
+        elif self.capture_kind == 'photo':
             self.take_photo(self.selected_capture)
         elif self.capture_kind == 'audio':
             self.start_audio()
@@ -474,7 +470,7 @@ class LauncherMixin:
 
     def show_window(self):
         self.launcher.show_all()
-        if self.capture_kind == 'video' and self.selected_capture == 'screen':
+        if self.capture_kind in ('video', 'photo') and self.selected_capture == 'screen':
             self._refresh_video_sources()
         self.launcher.present()
 

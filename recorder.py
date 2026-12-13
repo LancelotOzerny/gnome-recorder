@@ -367,77 +367,114 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
         GLib.timeout_add(400, self._tick)
 
     def take_photo(self, mode):
-        """Снимок через портал GNOME (область выбирается системным диалогом)."""
+        """Capture one frame from the same selected source used by video."""
         if (self.recording or self.portal or self._area_selector or self._countdown_id
                 or getattr(self, '_photo_pending', False)):
             return
+        self._save()
+        source = self._capture_source(mode)
+        if source is None:
+            return
         self._photo_pending = True
+        self._photo_pipeline = None
+        self._photo_bus_handler = None
+        self._photo_timeout = 0
+        self._photo_was_visible = self.launcher.get_visible()
+        self.launcher.hide()
         self._button_states()
-        try:
-            bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-            token = 'photo' + uuid.uuid4().hex
-            sender = bus.get_unique_name()[1:].replace('.', '_')
-            path = '/org/freedesktop/portal/desktop/request/' + sender + '/' + token
-            sid = bus.signal_subscribe('org.freedesktop.portal.Desktop',
-                'org.freedesktop.portal.Request', 'Response', path, None,
-                Gio.DBusSignalFlags.NONE, self._photo_response, None)
-            self._photo_request = (bus, sid)
-            args = GLib.Variant('(sa{sv})', ['', {
-                'handle_token': GLib.Variant('s', token),
-                # A photo must be captured once without opening GNOME's
-                # interactive recording/screenshot overlay.
-                'interactive': GLib.Variant('b', False)}])
-            bus.call('org.freedesktop.portal.Desktop', '/org/freedesktop/portal/desktop',
-                     'org.freedesktop.portal.Screenshot', 'Screenshot', args,
-                     GLib.VariantType.new('(o)'), Gio.DBusCallFlags.NONE,
-                     -1, None, self._photo_started, None)
-            self._status('Выберите снимок в системном диалоге…')
-        except Exception as exc:
-            self._finish_photo()
-            self._error(str(exc))
+        self._status('Подготовка снимка…')
+        self._photo_delay = GLib.timeout_add(300, self._start_photo, mode, source)
 
-    def _photo_started(self, bus, response, _data):
+    def _start_photo(self, mode, source):
+        self._photo_delay = 0
+        if not self._photo_pending:
+            return False
+        direct = source != 'portal'
+        session = None
+        def ready(info, error):
+            if self._photo_pending and self.portal is session:
+                self._photo_stream_ready(info, error)
         try:
-            bus.call_finish(response)
+            session = MutterSession(ready, self._photo_session_ended) if direct else PortalSession(ready)
+            self.portal = session
+            if direct:
+                session.start(mode, self.settings['cursor'], source)
+            else:
+                session.start(mode, self.settings['cursor'])
         except Exception as exc:
-            self._finish_photo()
-            self._error(str(exc))
+            self._finish_photo(str(exc))
+        return False
 
-    def _photo_response(self, _bus, _sender, _path, _iface, _signal, args, _data):
-        # A portal response is terminal. Unsubscribe before touching the file so
-        # duplicate D-Bus notifications cannot create a sequence of screenshots.
-        self._clear_photo_request()
+    def _photo_session_ended(self):
+        if self._photo_pending:
+            self._finish_photo('Сеанс захвата снимка закрыт')
+
+    def _photo_stream_ready(self, info, error):
+        if error:
+            self._finish_photo(error if error != 'Выбор отменён' else None,
+                               cancelled=error == 'Выбор отменён')
+            return
         try:
-            code, info = args.unpack()
-            if code:
-                self._status('Снимок отменён')
-                return
-            uri = info.get('uri')
-            if not uri:
-                raise RuntimeError('Портал не вернул файл снимка')
+            node, fd, _size = info
             directory = Path(self.settings['video_dir']).expanduser()
             directory.mkdir(parents=True, exist_ok=True)
-            dest = directory / ('Снимок ' + datetime.now().strftime('%Y-%m-%d %H-%M-%S-%f') + '.png')
-            Gio.File.new_for_uri(uri).copy(Gio.File.new_for_path(str(dest)),
-                Gio.FileCopyFlags.NONE, None, None)
-            self._status('Снимок сохранён: ' + str(dest))
+            self._photo_path = directory / ('Снимок ' + datetime.now().strftime('%Y-%m-%d %H-%M-%S-%f') + '.png')
+            desc = ('pipewiresrc ' + (('fd=' + str(fd) + ' ') if fd is not None else '')
+                    + 'path=' + str(node) + ' num-buffers=1 do-timestamp=true ! '
+                    + 'videoconvert ! pngenc ! filesink location=' + gst_quote(self._photo_path))
+            self._photo_pipeline = Gst.parse_launch(desc)
+            bus = self._photo_pipeline.get_bus()
+            bus.add_signal_watch()
+            self._photo_bus_handler = bus.connect('message', self._photo_bus_message)
+            self._photo_timeout = GLib.timeout_add_seconds(15, self._photo_timed_out)
+            if self._photo_pipeline.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
+                raise RuntimeError('Не удалось запустить получение снимка')
         except Exception as exc:
-            self._error(str(exc))
-        finally:
+            self._finish_photo(str(exc))
+
+    def _photo_bus_message(self, _bus, message):
+        if not self._photo_pending:
+            return
+        if message.type == Gst.MessageType.ERROR:
+            error, debug = message.parse_error()
+            self._finish_photo(str(error) + ('\n' + debug if debug else ''))
+        elif message.type == Gst.MessageType.EOS:
             self._finish_photo()
 
-    def _finish_photo(self):
-        self._clear_photo_request()
-        self._photo_completed = True
+    def _photo_timed_out(self):
+        self._photo_timeout = 0
+        self._finish_photo('Превышено время ожидания снимка')
+        return False
+
+    def _finish_photo(self, error=None, cancelled=False):
+        if not self._photo_pending:
+            return
         self._photo_pending = False
+        if getattr(self, '_photo_delay', 0):
+            GLib.source_remove(self._photo_delay)
+            self._photo_delay = 0
+        if self._photo_timeout:
+            GLib.source_remove(self._photo_timeout)
+            self._photo_timeout = 0
+        pipeline, self._photo_pipeline = self._photo_pipeline, None
+        if pipeline:
+            bus = pipeline.get_bus()
+            if self._photo_bus_handler is not None:
+                bus.disconnect(self._photo_bus_handler)
+            bus.remove_signal_watch()
+            pipeline.set_state(Gst.State.NULL)
+        self._close_capture()
+        if self._photo_was_visible:
+            self.launcher.show()
+            self.launcher.present()
         self._set_record_button(False)
         self._button_states()
-
-    def _clear_photo_request(self):
-        request = getattr(self, '_photo_request', None)
-        if request:
-            request[0].signal_unsubscribe(request[1])
-            self._photo_request = None
+        if error:
+            self._error(error)
+        elif cancelled:
+            self._status('Снимок отменён')
+        else:
+            self._status('Снимок сохранён: ' + str(self._photo_path))
 
     def _make_actions(self):
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
@@ -481,6 +518,11 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
         if self.settings['audio_in_video'] and not sources:
             self._error('Включена запись звука, но не выбрано ни одного устройства. Выберите устройство на вкладке «Аудио» или выключите звук.')
             return
+        source = self._capture_source(mode)
+        if source is not None:
+            self._schedule_video(mode, source, sources)
+
+    def _capture_source(self, mode):
         source = getattr(self, '_selected_sources', {}).get(mode)
         if mode == 'screen':
             entries, default = list_monitors()
@@ -506,7 +548,7 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
             if source is None:
                 self._error('Сначала выделите область на панели записи.')
                 return
-        self._schedule_video(mode, source, sources)
+        return source
 
     def select_area(self):
         if (self.portal or self.recording or self._area_selector or self._countdown_id
@@ -657,7 +699,9 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
             self.recording.pause()
 
     def stop(self):
-        if self._area_selector:
+        if getattr(self, '_photo_pending', False):
+            self._finish_photo(cancelled=True)
+        elif self._area_selector:
             self._area_selector.finish(None)
         elif self._countdown_id:
             GLib.source_remove(self._countdown_id)
@@ -724,6 +768,8 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
                 subprocess.Popen(['xdg-open', str(paths[0].parent)])
 
     def quit(self):
+        if getattr(self, '_photo_pending', False):
+            self._finish_photo(cancelled=True)
         if self._area_selector or self._countdown_id:
             self.stop()
         if self.recording:

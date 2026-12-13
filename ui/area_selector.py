@@ -7,8 +7,9 @@ class AreaSelector:
     PATH = '/io/github/lancy/GnomeRecorder/Sources'
     IFACE = 'io.github.lancy.GnomeRecorder.Sources'
 
-    def __init__(self, parent, done):
+    def __init__(self, parent, done, error=None):
         self.done = done
+        self.error = error
         self.finished = False
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         self.bus.call(self.BUS, self.PATH, self.IFACE, 'SelectArea', None,
@@ -24,6 +25,8 @@ class AreaSelector:
         except GLib.Error as exc:
             print('Area selection requires GNOME Recorder Sources v4:', exc, flush=True)
             self._complete(None)
+            if self.error:
+                self.error('Не удалось запустить выделение области. Проверьте, что расширение GNOME Recorder Sources включено и загружено в текущем сеансе.\n\n' + str(exc))
 
     def _complete(self, rect):
         if not self.finished:

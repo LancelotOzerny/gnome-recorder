@@ -115,7 +115,8 @@ class LauncherMixin:
         self.sources_popover.set_position(Gtk.PositionType.BOTTOM)
         self.sources_popover.connect('show', self._show_launcher_sources)
         self.options_row.pack_end(self.sources_button, False, False, 0)
-        self.source_hint = Gtk.Label()
+        self.source_hint = Gtk.Button()
+        self.source_hint.connect('clicked', lambda *_: self.select_area())
         self.options_row.pack_start(self.source_hint, False, False, 0)
         self.video_source = Gtk.MenuButton()
         self.video_source.set_size_request(200, -1)
@@ -325,7 +326,7 @@ class LauncherMixin:
         self.source_hint.set_visible(area)
         if area:
             rect = self._selected_area
-            self.source_hint.set_text(f'{rect[2]}×{rect[3]}' if rect else 'Область не выбрана')
+            self.source_hint.set_label(f'Изменить область: {rect[2]}×{rect[3]}' if rect else 'Выбрать область')
         self.window_source_button.set_visible(visual and self.selected_capture == 'window')
         visible = visual and self.selected_capture == 'screen'
         self.video_source.set_visible(visible)

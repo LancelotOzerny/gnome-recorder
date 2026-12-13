@@ -117,6 +117,39 @@ class PhotoTests(unittest.TestCase):
         self.app.take_photo('area')
         self.assertTrue(self.app._photo_pending)
 
+    def test_window_alpha_bounds_with_padding(self):
+        # A window occupies x=1..2, y=1..2 in a padded RGBA frame.
+        pixels = bytearray(3 * 20)
+        for y in (1, 2):
+            for x in (1, 2):
+                pixels[y * 20 + x * 4 + 3] = 255
+        self.assertEqual(recorder.visible_alpha_bounds(bytes(pixels), 4, 3, 20), (1, 1, 2, 2))
+        self.assertIsNone(recorder.visible_alpha_bounds(bytes(60), 4, 3, 20))
+
+    def test_window_is_cropped_before_completion(self):
+        self.app.take_photo('window')
+        self.app._start_photo('window', '23')
+        with patch.object(recorder, 'crop_window_photo') as crop:
+            self.app._photo_bus_message(None, types.SimpleNamespace(type='eos'))
+        crop.assert_called_once_with(self.app._photo_path)
+        self.assertFalse(self.app._photo_pending)
+
+    def test_area_photo_requests_selection_first(self):
+        self.app._selected_area = None
+        self.app.select_area = MagicMock()
+        self.app.take_photo('area')
+        self.app.select_area.assert_called_once_with()
+        self.assertTrue(self.app._photo_after_area)
+        self.assertFalse(getattr(self.app, '_photo_pending', False))
+
+    def test_finishing_selection_starts_pending_photo(self):
+        self.app._photo_after_area = True
+        self.app._area_panel_visible = True
+        self.app.take_photo = MagicMock()
+        self.app._area_done((20, 30, 200, 150))
+        self.app.take_photo.assert_called_once_with('area')
+        self.assertFalse(self.app._photo_after_area)
+
 
 if __name__ == '__main__':
     unittest.main()

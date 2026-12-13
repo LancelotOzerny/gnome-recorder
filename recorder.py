@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from datetime import datetime
@@ -32,6 +33,43 @@ from recorder_config import APP_ID, BASE, CONFIG, DEFAULTS, load_settings, save_
 def gst_quote(text):
     # GStreamer launch string syntax; paths may include spaces/non-ASCII characters.
     return '"' + str(text).replace('\\', '\\\\').replace('"', '\\"') + '"'
+
+
+def visible_alpha_bounds(pixels, width, height, rowstride):
+    """Find the non-transparent part of an RGBA window capture."""
+    left, top, right, bottom = width, height, 0, 0
+    for y in range(height):
+        alpha = pixels[y * rowstride + 3:y * rowstride + width * 4:4]
+        visible = alpha.strip(b'\x00')
+        if not visible:
+            continue
+        x = len(alpha) - len(alpha.lstrip(b'\x00'))
+        left = min(left, x)
+        right = max(right, x + len(visible))
+        top = min(top, y)
+        bottom = y + 1
+    return (left, top, right - left, bottom - top) if right > left else None
+
+
+def crop_window_photo(path):
+    """Remove the transparent desktop surrounding a Mutter window stream."""
+    image = GdkPixbuf.Pixbuf.new_from_file(str(path))
+    if not image.get_has_alpha() or image.get_n_channels() != 4:
+        return
+    width, height = image.get_width(), image.get_height()
+    bounds = visible_alpha_bounds(image.get_pixels(), width, height, image.get_rowstride())
+    if bounds is None:
+        raise RuntimeError('Получен пустой снимок окна. Попробуйте ещё раз.')
+    if bounds == (0, 0, width, height):
+        return
+    cropped = image.new_subpixbuf(*bounds)
+    with tempfile.NamedTemporaryFile(suffix='.png', dir=path.parent, delete=False) as temp:
+        temp_path = Path(temp.name)
+    try:
+        cropped.savev(str(temp_path), 'png', [], [])
+        temp_path.replace(path)
+    finally:
+        temp_path.unlink(missing_ok=True)
 
 
 class PortalSession:
@@ -371,11 +409,16 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
         if (self.recording or self.portal or self._area_selector or self._countdown_id
                 or getattr(self, '_photo_pending', False)):
             return
+        if mode == 'area' and self._selected_area is None:
+            self._photo_after_area = True
+            self.select_area()
+            return
         self._save()
         source = self._capture_source(mode)
         if source is None:
             return
         self._photo_pending = True
+        self._photo_mode = mode
         self._photo_pipeline = None
         self._photo_bus_handler = None
         self._photo_timeout = 0
@@ -439,7 +482,12 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
             error, debug = message.parse_error()
             self._finish_photo(str(error) + ('\n' + debug if debug else ''))
         elif message.type == Gst.MessageType.EOS:
-            self._finish_photo()
+            try:
+                if self._photo_mode == 'window':
+                    crop_window_photo(self._photo_path)
+                self._finish_photo()
+            except Exception as exc:
+                self._finish_photo(str(exc))
 
     def _photo_timed_out(self):
         self._photo_timeout = 0
@@ -557,15 +605,18 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
         self._area_panel_visible = self.launcher.get_visible()
         self.launcher.hide()
         try:
-            self._area_selector = AreaSelector(self.launcher, self._area_done)
+            self._area_selector = AreaSelector(self.launcher, self._area_done, self._error)
             self._button_states()
         except Exception as exc:
+            self._photo_after_area = False
             if self._area_panel_visible:
                 self.launcher.show()
             self._error(str(exc))
 
     def _area_done(self, rect):
         self._area_selector = None
+        take_photo = getattr(self, '_photo_after_area', False)
+        self._photo_after_area = False
         if rect is not None:
             self._selected_area = rect
             self._status(f'Область: {rect[2]}×{rect[3]}')
@@ -575,6 +626,8 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
         if self._area_panel_visible:
             self.launcher.show()
             self.launcher.present()
+        if take_photo and rect is not None:
+            self.take_photo('area')
 
     def _schedule_video(self, mode, source, sources):
         seconds = self.settings['countdown']

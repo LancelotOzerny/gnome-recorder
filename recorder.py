@@ -229,7 +229,7 @@ class Recording:
             raise RuntimeError('Не найден аудиокодер для ' + fmt)
         directory = Path(settings['audio_dir']).expanduser()
         directory.mkdir(parents=True, exist_ok=True)
-        dest = directory / ('Аудио ' + datetime.now().strftime('%Y-%m-%d %H-%M-%S') + '.' + fmt)
+        dest = directory / ('Аудио ' + datetime.now().strftime('%Y-%m-%d %H-%M-%S-%f') + '.' + fmt)
         chain = audio_mix_chain(sources, encoder)
         self._add(chain[0] + ' ! filesink location=' + gst_quote(dest) + ' ' + chain[1], dest)
         self._start()
@@ -239,7 +239,7 @@ class Recording:
             raise RuntimeError('Не найден x264enc. Установите gstreamer1.0-plugins-ugly')
         directory = Path(settings['video_dir']).expanduser()
         directory.mkdir(parents=True, exist_ok=True)
-        base = 'Видео ' + datetime.now().strftime('%Y-%m-%d %H-%M-%S')
+        base = 'Видео ' + datetime.now().strftime('%Y-%m-%d %H-%M-%S-%f')
         dest = directory / (base + '.mp4')
         video = ('pipewiresrc ' + (('fd=' + str(fd) + ' ') if fd is not None else '') + 'path=' + str(node) +
                  ' do-timestamp=true ! queue ! videoconvert ! videorate ! '
@@ -368,10 +368,11 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
 
     def take_photo(self, mode):
         """Снимок через портал GNOME (область выбирается системным диалогом)."""
-        if self.recording or self.portal or getattr(self, '_photo_pending', False):
+        if (self.recording or self.portal or self._area_selector or self._countdown_id
+                or getattr(self, '_photo_pending', False)):
             return
         self._photo_pending = True
-        self._launcher_states()
+        self._button_states()
         try:
             bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
             token = 'photo' + uuid.uuid4().hex
@@ -430,7 +431,7 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
         self._photo_completed = True
         self._photo_pending = False
         self._set_record_button(False)
-        self._launcher_states()
+        self._button_states()
 
     def _clear_photo_request(self):
         request = getattr(self, '_photo_request', None)
@@ -508,7 +509,8 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
         self._schedule_video(mode, source, sources)
 
     def select_area(self):
-        if self.portal or self.recording or self._area_selector or self._countdown_id:
+        if (self.portal or self.recording or self._area_selector or self._countdown_id
+                or getattr(self, '_photo_pending', False)):
             return
         self._area_panel_visible = self.launcher.get_visible()
         self.launcher.hide()
@@ -635,7 +637,8 @@ class MainApp(SettingsWindowMixin, LauncherMixin, IndicatorMixin, FeedbackMixin)
         self._button_states()
 
     def start_audio(self):
-        if self.portal or self.recording or self._area_selector or self._countdown_id:
+        if (self.portal or self.recording or self._area_selector or self._countdown_id
+                or getattr(self, '_photo_pending', False)):
             return
         self._save()
         sources = self.get_sources()

@@ -9,7 +9,9 @@ class FeedbackMixin:
         print(message, flush=True)
 
     def _button_states(self):
-        active = self.recording is not None or self.portal is not None or bool(self._area_selector or self._countdown_id)
+        active = (self.recording is not None or self.portal is not None
+                  or bool(self._area_selector or self._countdown_id)
+                  or getattr(self, '_photo_pending', False))
         self._launcher_states()
         for label, item in self.menu_items.items() if hasattr(self, 'menu_items') else []:
             if label.startswith('Запись'):
@@ -17,7 +19,7 @@ class FeedbackMixin:
             if label == 'Пауза / продолжить':
                 item.set_sensitive(self.recording is not None and not self.recording.stopping)
             if label == 'Остановить':
-                item.set_sensitive(active)
+                item.set_sensitive(active and not getattr(self, '_photo_pending', False))
 
     def _tick(self):
         if self.recording:

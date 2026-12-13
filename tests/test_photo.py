@@ -18,6 +18,7 @@ sys.modules.setdefault('gi.repository', repository)
 
 import recorder
 from ui.launcher import LauncherMixin
+from ui import area_selector
 
 
 class FakeSession:
@@ -125,6 +126,9 @@ class PhotoTests(unittest.TestCase):
                 pixels[y * 20 + x * 4 + 3] = 255
         self.assertEqual(recorder.visible_alpha_bounds(bytes(pixels), 4, 3, 20), (1, 1, 2, 2))
         self.assertIsNone(recorder.visible_alpha_bounds(bytes(60), 4, 3, 20))
+        # A translucent shadow must not enlarge the window bounds.
+        pixels[3] = 5
+        self.assertEqual(recorder.visible_alpha_bounds(bytes(pixels), 4, 3, 20), (1, 1, 2, 2))
 
     def test_window_is_cropped_before_completion(self):
         self.app.take_photo('window')
@@ -149,6 +153,22 @@ class PhotoTests(unittest.TestCase):
         self.app._area_done((20, 30, 200, 150))
         self.app.take_photo.assert_called_once_with('area')
         self.assertFalse(self.app._photo_after_area)
+
+    def test_old_extension_falls_back_to_native_selector(self):
+        class FakeError(Exception):
+            pass
+        selector = area_selector.AreaSelector.__new__(area_selector.AreaSelector)
+        selector.finished = False
+        selector.bus = MagicMock()
+        selector._select_native = MagicMock()
+        bus = MagicMock()
+        bus.call_finish.side_effect = FakeError('UnknownMethod')
+        fake_gio = MagicMock()
+        fake_gio.DBusError.get_remote_error.return_value = 'org.freedesktop.DBus.Error.UnknownMethod'
+        with patch.object(area_selector, 'GLib', types.SimpleNamespace(Error=FakeError)):
+            with patch.object(area_selector, 'Gio', fake_gio):
+                selector._response(bus, None, None)
+        selector._select_native.assert_called_once_with()
 
 
 if __name__ == '__main__':

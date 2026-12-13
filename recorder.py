@@ -35,11 +35,12 @@ def gst_quote(text):
     return '"' + str(text).replace('\\', '\\\\').replace('"', '\\"') + '"'
 
 
-def visible_alpha_bounds(pixels, width, height, rowstride):
-    """Find the non-transparent part of an RGBA window capture."""
+def visible_alpha_bounds(pixels, width, height, rowstride, threshold=128):
+    """Find the solid window bounds while excluding translucent shadows."""
+    alpha_mask = bytes(255 if value >= threshold else 0 for value in range(256))
     left, top, right, bottom = width, height, 0, 0
     for y in range(height):
-        alpha = pixels[y * rowstride + 3:y * rowstride + width * 4:4]
+        alpha = pixels[y * rowstride + 3:y * rowstride + width * 4:4].translate(alpha_mask)
         visible = alpha.strip(b'\x00')
         if not visible:
             continue
@@ -58,6 +59,8 @@ def crop_window_photo(path):
         return
     width, height = image.get_width(), image.get_height()
     bounds = visible_alpha_bounds(image.get_pixels(), width, height, image.get_rowstride())
+    if bounds is None:
+        bounds = visible_alpha_bounds(image.get_pixels(), width, height, image.get_rowstride(), threshold=1)
     if bounds is None:
         raise RuntimeError('Получен пустой снимок окна. Попробуйте ещё раз.')
     if bounds == (0, 0, width, height):
